@@ -2010,17 +2010,13 @@
   // queda en su hora, así todo lo que se agregue (menús del script o buscador de ALMA) toma
   // esa hora; al desactivarlo vuelve a la fecha y hora actuales. Se mantiene mientras sigas
   // en el mismo paciente (al volver a Indicaciones se reaplica); con otro paciente se apaga.
-  // clave: sessionStorage; titulo: para avisos; etiqueta: texto del botón (activo agrega "✓ 16/10")
+  // clave: identifica el modo; titulo: para avisos; etiqueta: texto del botón (activo agrega "✓ 16/10")
   const modosProgramados = [];
   function crearModoProgramado({ clave, etiqueta, titulo, calcular }) {
+    // Solo en memoria: el modo guarda el N° de episodio del paciente, que no debe quedar en
+    // el almacenamiento del navegador. Al recargar la página el modo se apaga.
     const m = { activo: false, episodio: null, campo: null };
-    try {
-      const g = JSON.parse(sessionStorage.getItem(clave) || 'null');
-      if (g) Object.assign(m, { activo: g.activo, episodio: g.episodio });
-    } catch (e) { /* sin storage */ }
-    const guardar = () => {
-      try { sessionStorage.setItem(clave, JSON.stringify({ activo: m.activo, episodio: m.episodio })); } catch (e) { /* sin storage */ }
-    };
+    try { sessionStorage.removeItem(clave); } catch (e) { /* sin storage */ } // lo que dejó una versión anterior
     const actualizar = (b) => {
       const { fecha, hora } = calcular();
       b.classList.toggle('almah-activo', m.activo);
@@ -2036,7 +2032,6 @@
     m.activar = async () => {
       for (const o of modosProgramados) if (o !== m && o.activo) await o.desactivar({ restaurar: false, aviso: false });
       Object.assign(m, { activo: true, episodio: episodioActual() });
-      guardar();
       redibujar();
       const obj = calcular();
       await fijarCabecera(obj);
@@ -2045,7 +2040,6 @@
     };
     m.desactivar = async ({ restaurar = true, aviso = true } = {}) => {
       Object.assign(m, { activo: false, episodio: null, campo: null });
-      guardar();
       redibujar();
       if (restaurar) await fijarCabecera(ahoraCabecera());
       if (aviso) toast(`${etiqueta} desactivado: la cabecera vuelve a la fecha y hora actuales`);
@@ -3060,7 +3054,7 @@
         ': abre Registro Clínico → Búsqueda filtrada por tipo de profesional.' +
         ` <kbd>${t('notasInterconsultores')}</kbd> <b>Notas de interconsultores</b> busca con la palabra clave «interconsultor» y deja solo las «Atención Médico Interconsultor».</p>`],
       perfil !== 'enfermeria' && ['✍️ Indicaciones', `<p><kbd>${t('indicaciones')}</kbd> Abre la página de indicaciones.` +
-        (medico ? ' Bajo el buscador aparece una barra con <b>Reposo ▾</b>, <b>Régimen ▾</b>, <b>Fármacos ▾</b>, <b>Hemoglucotest ▾</b> y, en exámenes, los menús <b>Perfiles</b>, <b>Cardiaco</b>, <b>Hemato</b>, <b>Coagulación</b>, <b>Endocrino</b>, <b>Nefro/HE</b>, <b>UPC</b>, <b>Hepático/páncreas</b>, <b>Microbiológico</b> y <b>Autoinmune</b>: solo <b>agregan a la lista</b> (sin duplicar), nunca guardan. <b>⏰ Receta 8 AM</b> (junto a Fármacos) deja la cabecera en las 08:00 del día (entre las 00:00 y las 06:00, del día anterior) y <b>🧪 Lab 6 AM</b> en las próximas 06:00: todo lo que agregues, con los menús o con el buscador de ALMA, queda a esa hora. Solo uno puede estar activo; al desactivarlo la cabecera vuelve a la fecha y hora actuales. Se apagan al cambiar de paciente. Los fármacos se agregan con valores por defecto: ajusta dosis y frecuencia.' : '') +
+        (medico ? ' Bajo el buscador aparece una barra con <b>Reposo ▾</b>, <b>Régimen ▾</b>, <b>Fármacos ▾</b>, <b>Hemoglucotest ▾</b> y, en exámenes, los menús <b>Perfiles</b>, <b>Cardiaco</b>, <b>Hemato</b>, <b>Coagulación</b>, <b>Endocrino</b>, <b>Nefro/HE</b>, <b>UPC</b>, <b>Hepático/páncreas</b>, <b>Microbiológico</b> y <b>Autoinmune</b>: solo <b>agregan a la lista</b> (sin duplicar), nunca guardan. <b>⏰ Receta 8 AM</b> (junto a Fármacos) deja la cabecera en las 08:00 del día (entre las 00:00 y las 06:00, del día anterior) y <b>🧪 Lab 6 AM</b> en las próximas 06:00: todo lo que agregues, con los menús o con el buscador de ALMA, queda a esa hora. Solo uno puede estar activo; al desactivarlo la cabecera vuelve a la fecha y hora actuales. Se apagan al cambiar de paciente y al recargar la página. Los fármacos se agregan con valores por defecto: ajusta dosis y frecuencia.' : '') +
         ' En la búsqueda se ocultan ítems poco usados (órtesis, domiciliarios, pediatría…); el aviso gris permite verlos, y el interruptor «Ocultar ítems poco usados» apaga el filtro (activo por defecto para médicos, apagado para otros perfiles; se recuerda).</p>'],
       ['💊 Medicamentos', `<p><kbd>${t('medicamentos')}</kbd> Abre Medicamentos y resalta cada indicación: <span class="almah-badge almah-badge-vigente">Vigente</span> solicitada en este turno · <span class="almah-badge almah-badge-renovar">Por renovar</span> del turno anterior y aún no indicada de nuevo · <span class="almah-badge almah-badge-terminado">Terminado</span> ya reemplazada, "UNA VEZ" de un turno pasado o más antigua · <span class="almah-badge almah-badge-suspendido">Suspendido</span>. Los turnos cambian a las 8:00 de lunes a viernes y a las 9:00 sábado y domingo. "Ocultar terminados" nunca oculta los "Por renovar". El interruptor <b>Resaltado</b> sobre la tabla lo apaga o enciende (se recuerda). <b>👁️ Ocultar terminados</b> (<kbd>${t('ocultarTerminados')}</kbd>) aparece solo en esa pantalla.</p>`],
       ['🧪 Laboratorios, 📄 Documentos y 📨 Interconsultas', `<p><kbd>${t('examenes')}</kbd> Abre Laboratorio → Resultados de Laboratorio - Atención Actual · <kbd>${t('documentos')}</kbd> abre Documentos e Imágenes → Imágenes y Documentos del Paciente · <kbd>${t('interconsultas')}</kbd> muestra las interconsultas (Evaluación Especialista - Atención Actual) en una ventana flotante, sin abrir la página: primero las solicitadas, con etiqueta naranja; ↗ Ver en ALMA abre la página completa. En la cama, 📨 IC. En esa lista, el botón <b>👁 Ver</b> junto a cada número de "Archivo Imagen" muestra el documento en una ventana flotante sin salir de la lista (Esc la cierra; ↗ lo abre en una pestaña nueva).</p>`],
