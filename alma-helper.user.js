@@ -2461,7 +2461,7 @@
   // pedida sola al presionar el botón (~150 KB). Desde el mapa usa los datos de la cama.
   // Primero las solicitadas (pendientes), luego el resto, de la más nueva a la más antigua.
   // ---------------------------------------------------------------------------
-  const nombreIC = (n) => n.replace(/^evaluaci[oó]n especialista( en jornada)?:\s*/i, '').replace(/^evaluaci[oó]n\s+/i, '');
+  const nombreIC = (n) => n.replace(/^evaluaci[o\u00f3]n especialista( en jornada)?:\s*/i, '').replace(/^evaluaci[o\u00f3]n\s+/i, '');
 
   function interconsultasDeRespuesta(cd) {
     const v = (f, k) => textoHtml(f[k]?.value ?? f[k]);
