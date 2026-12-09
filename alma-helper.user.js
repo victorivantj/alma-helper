@@ -1579,17 +1579,20 @@
   //  vigente     solicitada en el turno actual
   //  renovar     del turno anterior y aún sin una indicación más nueva del mismo fármaco
   //  terminado   reemplazada por una más nueva, "UNA VEZ" de un turno pasado, o más antigua
-  // `ultimas`: nombre → fecha de solicitud más reciente en la misma tabla.
+  // `ultimas`: nombre → fecha de solicitud más reciente en la misma tabla, sin contar las
+  // suspendidas ni las "UNA VEZ": una dosis extra o una indicación anulada no reemplazan a
+  // la indicación con horario del turno anterior, que sigue "por renovar".
+  const ordenSuspendida = (row) =>
+    /Estado:\s*(Suspendido|Descontinuado|Anulado|Cancelado)|Descontinuado el:\s*\d/i.test(row.querySelector(SEL.ordenTexto)?.textContent || '');
+  const ordenUnaVez = (row) => /\bUNA VEZ\b/i.test(row.querySelector(SEL.ordenLinea)?.textContent || '');
   function clasificarOrden(row, ultimas) {
-    const texto = row.querySelector(SEL.ordenTexto)?.textContent || '';
-    if (/Estado:\s*(Suspendido|Descontinuado|Anulado|Cancelado)|Descontinuado el:\s*\d/i.test(texto))
-      return 'suspendido';
+    if (ordenSuspendida(row)) return 'suspendido';
     const fecha = fechaSolicitud(row);
     if (!fecha) return null;
     const actual = inicioTurno(new Date());
     if (fecha >= actual) return 'vigente';
     const anterior = inicioTurno(new Date(actual.getTime() - 1));
-    if (fecha < anterior || /\bUNA VEZ\b/i.test(row.querySelector(SEL.ordenLinea)?.textContent || '')) return 'terminado';
+    if (fecha < anterior || ordenUnaVez(row)) return 'terminado';
     return ultimas?.get(nombreOrden(row)) > fecha ? 'terminado' : 'renovar';
   }
 
@@ -1609,7 +1612,11 @@
     const barra = document.createElement('label');
     barra.className = 'almah-filtro-meds';
     barra.title = 'Resalta cada indicación según el turno en que se solicitó (Asistente ALMA)';
-    barra.innerHTML = '<input type="checkbox"><span class="almah-switch"></span><span>Resaltado ⚡: <b>Vigente</b> · <b>Por renovar</b> · <b>Terminado</b> · <b>Suspendido</b></span>';
+    barra.innerHTML = '<input type="checkbox"><span class="almah-switch"></span><span>Resaltado ⚡: <b>Vigente</b> · <b>Por renovar</b> · <b>Terminado</b> · <b>Suspendido</b></span><span class="almah-ocultas" hidden title="Mostrar las indicaciones terminadas y suspendidas"></span>';
+    barra.querySelector('.almah-ocultas').addEventListener('click', (ev) => {
+      ev.preventDefault(); // no cambia el interruptor del resaltado
+      toggleTerminados();
+    });
     const chk = barra.querySelector('input');
     chk.checked = filtroMeds;
     chk.addEventListener('change', () => {
@@ -1629,7 +1636,7 @@
     const tablaDe = (row) => row.id.replace(/-row-\d+$/, '');
     filas.forEach((row) => {
       const fecha = fechaSolicitud(row);
-      if (!fecha) return;
+      if (!fecha || ordenSuspendida(row) || ordenUnaVez(row)) return;
       if (!ultimasPorTabla.has(tablaDe(row))) ultimasPorTabla.set(tablaDe(row), new Map());
       const ultimas = ultimasPorTabla.get(tablaDe(row));
       const nombre = nombreOrden(row);
@@ -1652,6 +1659,13 @@
         filtroMeds && ocultarTerminados && (estado === 'terminado' || estado === 'suspendido')
       );
     });
+    // Aviso de cuántas indicaciones están ocultas (clic: volver a mostrarlas)
+    const ocultas = filas.filter((row) => row.classList.contains('almah-oculto')).length;
+    const aviso = document.querySelector('.almah-filtro-meds .almah-ocultas');
+    if (aviso) {
+      aviso.hidden = !ocultas;
+      aviso.textContent = `${ocultas} ${ocultas === 1 ? 'indicaci\u00f3n oculta' : 'indicaciones ocultas'} \u00b7 clic para verlas`;
+    }
   }
 
   function toggleTerminados() {
@@ -3415,6 +3429,8 @@
       font: 12px system-ui, sans-serif; color: #00554e; background: #f4faf9; border-left: 3px solid #007067;
       cursor: pointer; user-select: none; width: fit-content; }
     .almah-filtro-meds input { display: none; }
+    .almah-filtro-meds .almah-ocultas { margin-left: auto; color: #8a4500; background: #fff4e0; border: 1px solid #e37400; border-radius: 3px; padding: 0 6px; font-weight: 600; cursor: pointer; }
+    .almah-filtro-meds .almah-ocultas[hidden] { display: none; }
     .almah-filtro-meds .almah-switch { width: 30px; height: 16px; border-radius: 8px; background: #9aa0a6;
       position: relative; transition: background .2s; flex: none; }
     .almah-filtro-meds .almah-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px;
