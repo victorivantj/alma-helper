@@ -2486,10 +2486,15 @@
       if (ids?.nombre !== nombre) ids = (await datosCamasMapa({ forzar: true })).get(cama); // cambió el paciente
       if (!ids || ids.nombre !== nombre) throw new Error('los datos del mapa no coinciden con la cama; recarga el mapa');
       campos = [['EpisodeID', ids.episodeId], ['PatientID', ids.id], ['mradm', ids.mradm]];
-      titulo = cama;
-    } else if (!document.querySelector(SEL.bannerNombre)) {
-      throw new Error('abra primero un paciente');
+      titulo = `${cama} \u00b7 ${nombre}`;
+      icOrigen = { cama, nombre };
+    } else {
+      const nombre = document.querySelector(SEL.bannerNombre)?.textContent.trim();
+      if (!nombre) throw new Error('abra primero un paciente');
+      titulo = nombre;
+      icOrigen = { tuid: paramHash('TUID'), nombre };
     }
+    const origen = icOrigen;
     const win = ventanaIC();
     const cuerpo = win.querySelector('.almah-ic-cuerpo');
     win.querySelector('.almah-ic-titulo').textContent = `📨 Interconsultas${titulo ? ` · ${titulo}` : ''}`;
@@ -2499,6 +2504,12 @@
     const j = await postRouter(`system.Router.cls?TDATAONLYCALL=1&TCHARTITEM=${cfg.item}&TCHART=${cfg.chart}&TREQUESTTYPE=itemData`,
       [['TUID', paramHash('TUID')], ['TUID', '0'], ['Dialog', '0'], ['chartBookId', cfg.chartBookId], ['chartId', cfg.chartId], ...campos]);
     if (!/evaluacion especialista/.test(sinTildes(j.title || ''))) throw new Error('la sección "Evaluación Especialista" cambió en ALMA');
+    // Si mientras se consultaba cambió el paciente o se pidió otra, no se muestra esta respuesta
+    if (icOrigen !== origen) return;
+    if (!icVigente()) {
+      cerrarVentanaIC();
+      return;
+    }
     const filas = interconsultasDeRespuesta(j.componentData);
     cuerpo.replaceChildren();
     if (!filas.length) {
@@ -2541,6 +2552,33 @@
     cuerpo.append(pie);
   }
 
+  // Paciente con que se abrió la ventana (solo en memoria): desde el mapa, cama y nombre;
+  // desde la ficha, la llave de la dirección y el nombre. La ventana se cierra sola cuando
+  // deja de corresponder a lo que hay en pantalla, para no mostrar datos de otro paciente.
+  let icOrigen = null;
+  function icVigente() {
+    if (!icOrigen) return false;
+    if (icOrigen.cama) {
+      if (!location.hash.startsWith('#/Floorplan')) return false;
+      const camas = [...document.querySelectorAll(SEL.bed)];
+      if (!camas.length) return true; // el mapa se está redibujando
+      const bed = camas.find((b) => b.querySelector('[id$="-header-title"]')?.textContent.trim() === icOrigen.cama);
+      return bed?.querySelector(SEL.bedNombre)?.textContent.trim() === icOrigen.nombre;
+    }
+    const enBanner = document.querySelector(SEL.bannerNombre)?.textContent.trim();
+    if (enBanner) return enBanner === icOrigen.nombre;
+    return paramHash('TUID') === icOrigen.tuid; // sin encabezado: solo si sigue la misma página
+  }
+  function cerrarVentanaIC() {
+    icOrigen = null;
+    const win = document.getElementById('almah-ic-flot');
+    if (win) win.hidden = true;
+  }
+  function revisarVentanaIC() {
+    const win = document.getElementById('almah-ic-flot');
+    if (win && !win.hidden && !icVigente()) cerrarVentanaIC();
+  }
+
   function ventanaIC() {
     let win = document.getElementById('almah-ic-flot');
     if (win) return win;
@@ -2550,7 +2588,7 @@
     head.className = 'almah-ic-head';
     head.title = 'Arrastrar para mover';
     const titulo = Object.assign(document.createElement('span'), { className: 'almah-ic-titulo' });
-    const cerrar = mkBtn('✕', 'Cerrar', () => { win.hidden = true; });
+    const cerrar = mkBtn('✕', 'Cerrar', cerrarVentanaIC);
     cerrar.addEventListener('mousedown', (e) => e.stopPropagation());
     head.append(titulo, cerrar);
     hacerArrastrable(win, head, () => {}, () => {});
@@ -2934,6 +2972,7 @@
   // Cada función trabaja solo en su pantalla, para no recorrer todo en cada cambio
   function decorarTodo() {
     const h = location.hash;
+    revisarVentanaIC();
     if (filtroTipoEntrada && filtroTipoEntrada.tuid !== paramHash('TUID')) filtroTipoEntrada = null; // otra página/paciente
     if (filtroTipoEntrada || document.querySelector('.almah-aviso-tipo')) aplicarFiltroTipoEntrada();
     if (h.startsWith('#/Floorplan')) {
@@ -2971,6 +3010,7 @@
     document.querySelectorAll('.almah-sv').forEach((e) => e.remove());
     const sv = document.getElementById('almah-sv-flot');
     if (sv) sv.hidden = true;
+    cerrarVentanaIC();
   }
 
   function setActivo(valor) {
