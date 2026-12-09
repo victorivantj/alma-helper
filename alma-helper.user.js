@@ -2326,7 +2326,7 @@
     return { actuales: filas.filter((f) => f.actual), otras: filas.filter((f) => !f.actual) };
   }
 
-  const frescoFarmacos = (e) => e && Date.now() - e.consultado < CONFIG.farmacosVigentes.vigenciaMin * 60000;
+  const frescoFarmacos = (e) => e && Date.now() - Math.max(e.consultado, e.intento || 0) < CONFIG.farmacosVigentes.vigenciaMin * 60000;
 
   async function cargarFarmacos(nombre, { forzar = false } = {}) {
     const previo = farmacos.get(nombre);
@@ -2340,7 +2340,7 @@
         if (!/farmacos vigentes/.test(sinTildes(j.title || ''))) throw new Error('la sección "Fármacos Vigentes" cambió en ALMA');
         return { ...farmacosDeRespuesta(j.componentData, episodio), consultado: Date.now() };
       })
-      .catch((e) => ({ actuales: previo?.actuales || [], otras: previo?.otras || [], consultado: Date.now(), error: e.message }))
+      .catch((e) => ({ actuales: previo?.actuales || [], otras: previo?.otras || [], consultado: previo?.consultado || 0, intento: Date.now(), error: e.message }))
       .then((e) => {
         farmacos.set(nombre, e);
         redibujar();
@@ -2394,7 +2394,7 @@
       document.body.appendChild(win);
       window.addEventListener('resize', () => posicionMeds(win));
     }
-    const clave = `${nombre}|${e.cargando ? 'c' : ''}|${e.consultado}|${e.error || ''}|${e.sinCargar ? 's' : ''}|` +
+    const clave = `${nombre}|${e.cargando ? 'c' : ''}|${e.consultado}|${e.intento || ''}|${e.error || ''}|${e.sinCargar ? 's' : ''}|` +
       Math.floor((Date.now() - e.consultado) / 60000);
     win.hidden = false;
     win.classList.toggle('almah-collapsed', medsPlegado);
@@ -2446,7 +2446,7 @@
       if (!e.cargando && !e.sinCargar) {
         const pie = document.createElement('div');
         pie.className = 'almah-sv-pie';
-        pie.append(`consultado ${haceMin(e.consultado)} `,
+        pie.append(pieConsulta(e),
           mkBtn('🔄', 'Volver a consultar', () => cargarFarmacos(nombre, { forzar: true })),
           mkBtn('↗ Ver en ALMA', 'Abrir RCE PRINCIPAL → Fármacos Vigentes', () =>
             run('Fármacos vigentes', () => abrirSubpestanaRCE('RCE PRINCIPAL', 'Fármacos Vigentes'))));
@@ -2660,8 +2660,17 @@
   }
 
   const completa = (toma) => toma.v.FC && toma.v.PA;
+  // Texto del pie de las ventanas: cuándo se consultó o, si la última consulta falló, el
+  // aviso y de cuándo son los datos que se siguen mostrando.
+  function pieConsulta(e) {
+    if (!e.error) return `consultado ${haceMin(e.consultado)} `;
+    if (!e.consultado) return ''; // sin datos previos: el error ya se muestra en el cuerpo
+    const aviso = Object.assign(document.createElement('span'), { className: 'almah-error-consulta' });
+    aviso.textContent = `\u26a0 No se pudo actualizar (${e.error}) \u00b7 datos de ${haceMin(e.consultado)} `;
+    return aviso;
+  }
   const redibujar = () => setTimeout(() => activo && decorarTodo(), 0);
-  const fresco = (e) => e && Date.now() - e.consultado < CONFIG.signosVitales.vigenciaMin * 60000;
+  const fresco = (e) => e && Date.now() - Math.max(e.consultado, e.intento || 0) < CONFIG.signosVitales.vigenciaMin * 60000;
 
   async function cargarSignos(nombre, campos, { forzar = false } = {}) {
     const previo = signos.get(nombre);
@@ -2671,7 +2680,7 @@
     const cargando = postRouter(`system.Router.cls?TDATAONLYCALL=1&TCHARTITEM=0&TCHART=${cfg.chart}&TREQUESTTYPE=itemData`,
       [['TUID', paramHash('TUID')], ['TUID', '0'], ['Dialog', '0'], ['chartBookId', cfg.chartBookId], ['chartId', cfg.chartId], ...campos])
       .then((j) => ({ tomas: tomasDeRespuesta(j.componentData), consultado: Date.now() }))
-      .catch((e) => ({ tomas: previo?.tomas || [], consultado: Date.now(), error: e.message }))
+      .catch((e) => ({ tomas: previo?.tomas || [], consultado: previo?.consultado || 0, intento: Date.now(), error: e.message }))
       .then((e) => {
         signos.set(nombre, e);
         redibujar();
@@ -2767,7 +2776,7 @@
         caja?.remove();
         return;
       }
-      const clave = `${e.cargando ? 'c' : ''}|${e.consultado}|${e.error || ''}|${Math.floor((Date.now() - e.consultado) / 60000)}`;
+      const clave = `${e.cargando ? 'c' : ''}|${e.consultado}|${e.intento || ''}|${e.error || ''}|${Math.floor((Date.now() - e.consultado) / 60000)}`;
       if (caja && caja.dataset.clave === clave) return;
       if (!caja) {
         caja = document.createElement('div');
@@ -2787,7 +2796,7 @@
       if (!e.cargando) {
         const pie = document.createElement('div');
         pie.className = 'almah-sv-pie';
-        pie.append(`consultado ${haceMin(e.consultado)} `,
+        pie.append(pieConsulta(e),
           mkBtn('🔄', 'Volver a consultar', () => cargarSignosCama(bed, { forzar: true })));
         caja.appendChild(pie);
       }
@@ -2835,7 +2844,7 @@
       window.addEventListener('resize', () => posicionSV(win));
     }
     const nivel = nivelPorPaciente.has(nombre) ? nivelPorPaciente.get(nombre) : nivelCritico(unidadVisible());
-    const clave = `${nombre}|${e.cargando ? 'c' : ''}|${e.consultado}|${e.error || ''}|${nivel}|${Math.floor((Date.now() - e.consultado) / 60000)}`;
+    const clave = `${nombre}|${e.cargando ? 'c' : ''}|${e.consultado}|${e.intento || ''}|${e.error || ''}|${nivel}|${Math.floor((Date.now() - e.consultado) / 60000)}`;
     win.hidden = false;
     win.classList.toggle('almah-collapsed', svPlegado);
     if (win.dataset.clave !== clave) {
@@ -2865,7 +2874,7 @@
       if (!e.cargando && !e.sinCargar) {
         const pie = document.createElement('div');
         pie.className = 'almah-sv-pie';
-        pie.append(`consultado ${haceMin(e.consultado)} `,
+        pie.append(pieConsulta(e),
           mkBtn('🔄', 'Volver a consultar', () => cargarSignos(nombre, [], { forzar: true })),
           mkBtn('↗ Ver todo', 'Abrir Parámetros Clínicos → Signos Vitales', () => run('Signos vitales', () => signosVitales())));
         cuerpo.appendChild(pie);
@@ -3289,6 +3298,7 @@
       font: 12px/1.35 system-ui, sans-serif; background: #fff; border: 1px solid #007067; border-radius: 8px;
       box-shadow: 0 4px 16px rgba(0,0,0,.25); overflow: hidden; }
     #almah-ic-flot[hidden] { display: none; }
+    .almah-error-consulta { color: #c5221f; font-weight: 600; }
     #almah-ic-flot .almah-ic-head { background: #007067; color: #fff; padding: 4px 6px 4px 10px; cursor: move;
       user-select: none; display: flex; align-items: center; font-weight: 700; }
     #almah-ic-flot .almah-ic-head .almah-btn { margin-left: auto; padding: 0 6px; }
