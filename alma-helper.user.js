@@ -4180,9 +4180,9 @@
       width: min(460px, 92vw); background: #fff; border: 2px solid #e37400; border-radius: 10px; padding: 16px;
       display: flex; flex-direction: column; gap: 8px; font: 14px/1.4 system-ui, sans-serif; color: #333;
       box-shadow: 0 8px 32px rgba(0,0,0,.35); }
-    #almah-guardar-sol h3 { margin: 0; font-size: 16px; color: #00554e; }
-    #almah-guardar-sol ul { margin: 0; padding-left: 20px; font-size: 13px; }
-    #almah-guardar-sol .almah-guardar-grande { font: 700 20px system-ui, sans-serif; padding: 14px; background: #e37400;
+    #almah-guardar-sol h3 { margin: 0; font-size: 17px; color: #00554e; }
+    #almah-guardar-sol ul { margin: 0; padding-left: 20px; font-size: 15px; line-height: 1.5; }
+    #almah-guardar-sol .almah-guardar-grande { font: 700 16px system-ui, sans-serif; padding: 10px; background: #e37400;
       border-color: #e37400; color: #fff; justify-content: center; }
     #almah-guardar-sol .almah-guardar-grande:disabled { opacity: .7; cursor: wait; }
     #almah-guardar-sol .almah-cancelar { justify-content: center; background: #f1f3f4; border-color: #9aa0a6; color: #333; }
