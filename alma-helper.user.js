@@ -676,8 +676,15 @@
         nombre: bed.querySelector(SEL.bedNombre)?.textContent.trim(),
       };
     }
+    // Desde la ficha: N° de episodio y, para pantallas cuyo encabezado no lo muestra
+    // (p. ej. Solicitud Pabellón abierta desde la ficha), nombre y cama
     const episodio = episodioActual();
-    return episodio ? { episodio } : null;
+    if (!episodio) return null;
+    return {
+      episodio,
+      nombre: document.querySelector(SEL.bannerNombre)?.textContent.trim(),
+      cama: document.querySelector(SEL.bannerCama)?.textContent.trim(),
+    };
   }
 
   // Se llama justo antes de cada paso que escribe en ALMA (crear la entrada, pegar texto,
@@ -692,11 +699,12 @@
     const episodio = episodioActual();
     const nombre = document.querySelector(SEL.bannerNombre)?.textContent.trim();
     if (!episodio && !nombre) return; // pantalla sin encabezado de paciente: no hay con qué comparar
-    if (p.episodio) {
+    if (episodio && p.episodio) {
       if (episodio === p.episodio) return;
-    } else {
+    } else if (p.nombre) {
+      // Sin N° de episodio en uno de los dos lados: nombre y, si ambos la muestran, cama
       const cama = document.querySelector(SEL.bannerCama)?.textContent.trim();
-      if (nombre === p.nombre && (!cama || cama === p.cama)) {
+      if (nombre === p.nombre && (!cama || !p.cama || cama === p.cama)) {
         if (episodio) p.episodio = episodio; // desde aquí se compara por N° de episodio
         return;
       }
