@@ -1582,6 +1582,7 @@
   // Registros propios de hoy y de ayer, de cualquier tipo (evolución, nota, atención TP,
   // valoración…) y profesión. En la lista, los de hoy empiezan con la hora ("17:52 …") y
   // los de días anteriores con la fecha ("09/10/2026 …").
+  const textoEntrada = (row) => row.querySelector(SEL.entradaTexto)?.textContent.replace(/\s+/g, ' ').trim() || '';
   function evolucionesPropias() {
     const yo = usuarioConectado();
     const ayer = new Date();
@@ -1589,13 +1590,13 @@
     ayer.setDate(ayer.getDate() - 1);
     return filasEntradas()
       .map((row) => {
-        const texto = row.querySelector(SEL.entradaTexto)?.textContent.replace(/\s+/g, ' ').trim() || '';
+        const texto = textoEntrada(row);
         if (!texto.toUpperCase().includes(yo)) return null;
         const tipo = texto.includes(') -') ? texto.split(') -').pop().trim() : '';
         const hora = texto.match(/^(\d{2}:\d{2})\b/)?.[1];
-        if (hora) return { row, id: row.id, dia: 'hoy', etiqueta: hora, tipo };
+        if (hora) return { row, id: row.id, texto, dia: 'hoy', etiqueta: hora, tipo };
         const fecha = texto.match(/^(\d{2}\/\d{2})\/\d{4}/);
-        if (fecha && parseFecha(texto)?.getTime() === ayer.getTime()) return { row, id: row.id, dia: 'ayer', etiqueta: fecha[1], tipo };
+        if (fecha && parseFecha(texto)?.getTime() === ayer.getTime()) return { row, id: row.id, texto, dia: 'ayer', etiqueta: fecha[1], tipo };
         return null;
       })
       .filter(Boolean);
@@ -1652,11 +1653,25 @@
     );
     if (!resp) return;
     const elegidas = resp === 'todas' ? abiertas : abiertas.filter((e) => e.dia === resp);
+    // La fila se identifica por su texto (hora o fecha, autor y tipo), no por su posición:
+    // la lista puede haber cambiado desde la confirmación (otro registro nuevo, recarga tras
+    // un bloqueo). Si no está en su lugar se busca por el texto; debe haber exactamente una.
+    const filaDe = (e) => {
+      const enSuLugar = document.getElementById(e.id);
+      if (enSuLugar && textoEntrada(enSuLugar) === e.texto) return enSuLugar;
+      const iguales = filasEntradas().filter((r) => textoEntrada(r) === e.texto);
+      return iguales.length === 1 ? iguales[0] : null;
+    };
     for (const e of elegidas) {
       comprobarPaciente();
-      document.getElementById(e.id)?.querySelector(SEL.entradaCandado)?.click();
+      const fila = filaDe(e);
+      if (!fila || !candadoAbierto(fila)) {
+        toast(`La lista de registros cambió y no pude ubicar con certeza el de ${e.dia} (${e.etiqueta}): no se bloqueó. Repite 🔒 Cerrar notas`, true, 9000);
+        return;
+      }
+      fila.querySelector(SEL.entradaCandado)?.click();
       const cerrado = await waitFor(() => {
-        const row = document.getElementById(e.id);
+        const row = fila.isConnected ? fila : filaDe(e); // la lista puede redibujarse al bloquear
         return row && !candadoAbierto(row);
       }, { timeout: 20000 });
       if (!cerrado) {
