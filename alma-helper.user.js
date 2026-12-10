@@ -444,7 +444,19 @@
   // ---------------------------------------------------------------------------
   // Utilidades
   // ---------------------------------------------------------------------------
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Flujo en curso (ver run): uno a la vez. Al cancelarse (se agotó el tiempo), sus esperas
+  // (sleep, waitFor) lanzan FlujoCancelado y el flujo deja de actuar sobre la página.
+  let flujoActual = null; // { cancelado, pausar(), reanudar() }
+  class FlujoCancelado extends Error {}
+  const cortarSiCancelado = (f) => {
+    if (f?.cancelado) throw new FlujoCancelado('la acción se canceló');
+  };
+  const pausa = (ms) => new Promise((r) => setTimeout(r, ms)); // espera que no se corta
+  const sleep = async (ms) => {
+    const f = flujoActual;
+    await pausa(ms);
+    cortarSiCancelado(f);
+  };
 
   function isVisible(el) {
     return !!el && el.getClientRects().length > 0;
@@ -568,7 +580,7 @@
     try {
       return await fn();
     } finally {
-      await sleep(1500);
+      await pausa(1500);
       if (medicion.accion === nombre) medicion.accion = previa;
       const regs = medicion.registros.slice(desde).filter((r) => r.accion === nombre);
       const total = Math.round(regs.reduce((a, r) => a + r.kb, 0) * 10) / 10;
@@ -579,22 +591,44 @@
     }
   }
 
+  // Ejecuta un flujo, uno a la vez, con un tiempo máximo. El tiempo no corre mientras hay
+  // un cuadro de elección abierto (preguntar lo pausa). Si se agota, el flujo se cancela:
+  // sus esperas se cortan y el script sigue ocupado hasta que el flujo termina de verdad,
+  // para que nunca haya dos actuando sobre la página.
   async function run(name, fn) {
     if (busy) return;
     busy = true;
+    const f = { cancelado: false };
+    flujoActual = f;
     let reloj;
+    let restante = TIEMPO_MAXIMO;
+    let desde = 0;
+    let vencer;
+    const limite = new Promise((_, rechazar) => {
+      vencer = () => rechazar(new Error('se agotó el tiempo de espera; intente de nuevo'));
+    });
+    f.reanudar = () => {
+      desde = Date.now();
+      reloj = setTimeout(vencer, restante);
+    };
+    f.pausar = () => {
+      clearTimeout(reloj);
+      restante -= Date.now() - desde;
+    };
+    f.reanudar();
+    const tarea = medir(name, fn);
     try {
-      await Promise.race([
-        medir(name, fn),
-        new Promise((_, rechazar) => {
-          reloj = setTimeout(() => rechazar(new Error('se agotó el tiempo de espera; intente de nuevo')), TIEMPO_MAXIMO);
-        }),
-      ]);
+      await Promise.race([tarea, limite]);
     } catch (e) {
       console.error('[ALMA Helper]', name, e);
       toast(`${name}: ${e.message}`, true);
     } finally {
       clearTimeout(reloj);
+      f.cancelado = true;
+      // Lo normal es que el flujo ya terminó o termine en su próxima espera; si quedó
+      // detenido en algo que no se puede cortar, el script se libera igual a los 5 s
+      await Promise.race([tarea.catch(() => {}), pausa(5000)]);
+      flujoActual = null;
       busy = false;
     }
   }
@@ -1370,6 +1404,8 @@
   // Cuadro de elección sobre la página. Devuelve el `valor` elegido, o null (Esc/Cancelar).
   // `detalle`: lista opcional de líneas (texto) que se muestra bajo la pregunta
   function preguntar(mensaje, opciones, detalle = []) {
+    const flujo = flujoActual;
+    flujo?.pausar(); // el tiempo que tardas en responder no cuenta para el tiempo máximo
     return new Promise((resolve) => {
       const fondo = document.createElement('div');
       fondo.id = 'almah-dialogo';
@@ -1391,6 +1427,7 @@
       const cerrar = (valor) => {
         document.removeEventListener('keydown', teclas, true);
         fondo.remove();
+        if (flujo && !flujo.cancelado) flujo.reanudar();
         resolve(valor);
       };
       opciones.forEach((o) => {
