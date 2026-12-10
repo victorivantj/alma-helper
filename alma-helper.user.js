@@ -833,7 +833,7 @@
   // La llave de cada paciente se mantiene durante la sesión; libro y pestaña son iguales
   // para todos los pacientes pero cambian al iniciar sesión. Se aprenden al pasar por las
   // pantallas (sin peticiones extra): llaves solo en memoria; rutas en sessionStorage.
-  // Solo se anota un par que se mantiene ≥ 1,5 s (no durante el cambio de pantalla).
+  // Solo se anota un par que se mantiene ≥ 1,5 s seguidos (no durante el cambio de pantalla).
   // Tras saltar se valida el paciente (nombre del encabezado) y la pestaña; si falla, se
   // olvida lo aprendido y se usa el camino normal.
   const llavesPaciente = new Map(); // nombre del paciente → TUID de sus pestañas del RCE
@@ -843,12 +843,24 @@
   const guardarRutas = () => {
     try { sessionStorage.setItem('almah-rutas-rce', JSON.stringify(rutasRCE)); } catch (e) { /* sin storage */ }
   };
-  const pendientesAprender = new Map(); // clave → { valor, t }
+  const pendientesAprender = new Map(); // clave → { valor, t: primera vez, visto: última vez }
+  let hashPendientes = '';
 
-  function confirmado(clave, valor) {
+  // true si el par clave → valor se ha visto seguido durante `ms`. La cuenta parte de nuevo
+  // si cambió la dirección de la página o si el par dejó de verse (más de 2,5 s sin
+  // mirarlo: quien llama vuelve a mirar al menos cada 1,6 s mientras lo tiene a la vista).
+  function confirmado(clave, valor, ms = 1500) {
+    const ahora = Date.now();
+    if (location.hash !== hashPendientes) {
+      pendientesAprender.clear();
+      hashPendientes = location.hash;
+    }
     const p = pendientesAprender.get(clave);
-    if (p && p.valor === valor) return Date.now() - p.t >= 1500;
-    pendientesAprender.set(clave, { valor, t: Date.now() });
+    if (p && p.valor === valor && ahora - p.visto < 2500) {
+      p.visto = ahora;
+      return ahora - p.t >= ms;
+    }
+    pendientesAprender.set(clave, { valor, t: ahora, visto: ahora });
     return false;
   }
 
