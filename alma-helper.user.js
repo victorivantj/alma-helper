@@ -1738,15 +1738,23 @@
   const ordenSuspendida = (row) =>
     /Estado:\s*(Suspendido|Descontinuado|Anulado|Cancelado)|Descontinuado el:\s*\d/i.test(row.querySelector(SEL.ordenTexto)?.textContent || '');
   const ordenUnaVez = (row) => /\bUNA VEZ\b/i.test(row.querySelector(SEL.ordenLinea)?.textContent || '');
-  function clasificarOrden(row, ultimas) {
-    if (ordenSuspendida(row)) return 'suspendido';
-    const fecha = fechaSolicitud(row);
-    if (!fecha) return null;
+  // Lo que se lee de cada fila (una sola vez por vuelta)
+  const datosOrden = (row) => ({
+    fecha: fechaSolicitud(row), suspendida: ordenSuspendida(row), unaVez: ordenUnaVez(row), nombre: nombreOrden(row),
+  });
+  // Inicio del turno actual y del anterior
+  function turnosActuales() {
     const actual = inicioTurno(new Date());
-    if (fecha >= actual) return 'vigente';
-    const anterior = inicioTurno(new Date(actual.getTime() - 1));
-    if (fecha < anterior || ordenUnaVez(row)) return 'terminado';
-    return ultimas?.get(nombreOrden(row)) > fecha ? 'terminado' : 'renovar';
+    return { actual, anterior: inicioTurno(new Date(actual.getTime() - 1)) };
+  }
+
+  function clasificarOrden(row, ultimas, d = datosOrden(row), turnos = turnosActuales()) {
+    if (d.suspendida) return 'suspendido';
+    const { fecha } = d;
+    if (!fecha) return null;
+    if (fecha >= turnos.actual) return 'vigente';
+    if (fecha < turnos.anterior || d.unaVez) return 'terminado';
+    return ultimas?.get(d.nombre) > fecha ? 'terminado' : 'renovar';
   }
 
   let ocultarTerminados = false;
@@ -1787,16 +1795,17 @@
     const filas = [...document.querySelectorAll(SEL.ordenRow)].filter((row) => /-row-\d+$/.test(row.id));
     const ultimasPorTabla = new Map(); // id de la tabla → (nombre → fecha más reciente)
     const tablaDe = (row) => row.id.replace(/-row-\d+$/, '');
+    const datos = new Map(filas.map((row) => [row, datosOrden(row)]));
+    const turnos = turnosActuales();
     filas.forEach((row) => {
-      const fecha = fechaSolicitud(row);
-      if (!fecha || ordenSuspendida(row) || ordenUnaVez(row)) return;
+      const { fecha, suspendida, unaVez, nombre } = datos.get(row);
+      if (!fecha || suspendida || unaVez) return;
       if (!ultimasPorTabla.has(tablaDe(row))) ultimasPorTabla.set(tablaDe(row), new Map());
       const ultimas = ultimasPorTabla.get(tablaDe(row));
-      const nombre = nombreOrden(row);
       if (!(ultimas.get(nombre) >= fecha)) ultimas.set(nombre, fecha);
     });
     filas.forEach((row) => {
-      const estado = clasificarOrden(row, ultimasPorTabla.get(tablaDe(row)));
+      const estado = clasificarOrden(row, ultimasPorTabla.get(tablaDe(row)), datos.get(row), turnos);
       if (row.dataset.almahMed !== (estado || '')) {
         row.dataset.almahMed = estado || '';
         row.querySelector('.almah-badge')?.remove();
