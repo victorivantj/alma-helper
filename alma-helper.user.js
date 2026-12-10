@@ -2685,7 +2685,7 @@
       const nombre = document.querySelector(SEL.bannerNombre)?.textContent.trim();
       if (!nombre) throw new Error('abra primero un paciente');
       titulo = nombre;
-      icOrigen = { tuid: paramHash('TUID'), nombre };
+      icOrigen = { tuid: paramHash('TUID'), nombre, episodio: episodioActual() };
     }
     const origen = icOrigen;
     const win = ventanaIC();
@@ -2746,7 +2746,7 @@
   }
 
   // Paciente con que se abrió la ventana (solo en memoria): desde el mapa, cama y nombre;
-  // desde la ficha, la llave de la dirección y el nombre. La ventana se cierra sola cuando
+  // desde la ficha, el N° de episodio, la llave de la dirección y el nombre. La ventana se cierra sola cuando
   // deja de corresponder a lo que hay en pantalla, para no mostrar datos de otro paciente.
   let icOrigen = null;
   function icVigente() {
@@ -2758,6 +2758,10 @@
       const bed = camas.find((b) => b.querySelector('[id$="-header-title"]')?.textContent.trim() === icOrigen.cama);
       return bed?.querySelector(SEL.bedNombre)?.textContent.trim() === icOrigen.nombre;
     }
+    // Desde la ficha: por N° de episodio (dos pacientes pueden llamarse igual); el nombre
+    // solo si al abrirla o ahora el encabezado no muestra el episodio
+    const episodio = episodioActual();
+    if (icOrigen.episodio && episodio) return episodio === icOrigen.episodio;
     const enBanner = document.querySelector(SEL.bannerNombre)?.textContent.trim();
     if (enBanner) return enBanner === icOrigen.nombre;
     return paramHash('TUID') === icOrigen.tuid; // sin encabezado: solo si sigue la misma página
