@@ -4192,6 +4192,9 @@
       max-height: 90vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
       font: 14px/1.4 system-ui, sans-serif; color: #333; box-shadow: 0 8px 32px rgba(0,0,0,.3); }
     #almah-proc h3 { margin: 0 0 4px; font-size: 16px; color: #00554e; }
+    /* Si la pantalla es baja, la ventana se desplaza: sus partes no se achican */
+    #almah-proc .almah-proc-caja > * { flex-shrink: 0; }
+    #almah-proc textarea { min-height: 72px; resize: vertical; }
     #almah-proc label { font-weight: 600; margin-top: 6px; }
     #almah-proc .almah-proc-opciones, #almah-proc .almah-proc-botones { display: flex; flex-wrap: wrap; gap: 6px; }
     #almah-proc .almah-proc-lista { display: flex; flex-direction: column; gap: 4px; max-height: 26vh; overflow-y: auto; }
