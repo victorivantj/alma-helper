@@ -2161,17 +2161,19 @@
   };
 
   // Escribe { fecha, hora } en "Fecha de Inicio"/"Hora Inicio" de la cabecera
+  // Fecha y hora van siempre juntas: estas esperas no se cortan al cancelarse un flujo
+  // (también se llama fuera de los flujos), para no dejar la fecha cambiada y la hora no.
   async function fijarCabecera(obj) {
     const fd = document.querySelector(SEL.inicioFecha);
     const ft = document.querySelector(SEL.inicioHora);
     if (!fd || !ft) return false;
     if (fd.value !== obj.fecha) {
       fijarCampo(fd, obj.fecha);
-      await sleep(300);
+      await pausa(300);
     }
     if (ft.value !== obj.hora) {
       fijarCampo(ft, obj.hora);
-      await sleep(300);
+      await pausa(300);
     }
     return true;
   }
@@ -2229,7 +2231,7 @@
       const fd = document.querySelector(SEL.inicioFecha);
       if (!m.activo || !fd || fd === m.campo || episodioActual() !== m.episodio) return;
       m.campo = fd;
-      fijarCabecera(calcular());
+      fijarCabecera(calcular()).catch((e) => console.error('[ALMA Helper]', etiqueta, e));
     };
     m.boton = () => {
       const b = mkBtn('', '', () => {
@@ -2273,7 +2275,11 @@
       const restaurar = !!document.querySelector(SEL.inicioFecha) && episodioActual() === m.episodio;
       m.desactivar({ restaurar, aviso: false }).then(() => toast(restaurar
         ? `Asistente ALMA desactivado. ${m.etiqueta} se apagó y la cabecera volvió a la fecha y hora actuales`
-        : `Asistente ALMA desactivado. ${m.etiqueta} se apagó; revisa la fecha de la cabecera de Indicaciones`, false, 7000));
+        : `Asistente ALMA desactivado. ${m.etiqueta} se apagó; revisa la fecha de la cabecera de Indicaciones`, false, 7000))
+        .catch((e) => {
+          console.error('[ALMA Helper]', m.etiqueta, e);
+          toast(`Asistente ALMA desactivado. ${m.etiqueta} se apagó; revisa la fecha de la cabecera de Indicaciones`, true, 7000);
+        });
     });
   }
 
