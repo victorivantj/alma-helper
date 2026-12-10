@@ -432,6 +432,7 @@
     bedNombre: '[id$="-patient-dataHeader-0-dataItem-0"]', // nombre del paciente en la cama
     bedTipo: '[id$="-header-typeIcon"]', // ícono con title "Cama Critica - UCI" / "Cama Crítica - UTI"
     bannerUnidad: '#PAPerson_Banner-row-0-item-BANNERWARDDesc', // "UPC CORONARIA - HSJD"
+    bannerCama: '[id^="PAPerson_Banner"][id$="-item-BANNERBEDCode"]', // igual al título de la cama en el mapa
   };
 
   // Opciones del menú ••• del paciente (id = sufijo de tc_ActionMenu-menu-<id>)
@@ -825,6 +826,9 @@
 
   // N° de episodio del paciente abierto (null si no hay banner, p. ej. en el mapa)
   const episodioActual = () => document.querySelector(SEL.episodioPaciente)?.textContent.trim() || null;
+  // Paciente de la ficha abierta, para los datos que se guardan en memoria: su N° de
+  // episodio (dos pacientes pueden llamarse igual); el nombre solo si no hay episodio.
+  const pacienteFicha = () => episodioActual() || document.querySelector(SEL.bannerNombre)?.textContent.trim() || null;
 
   // ---------------------------------------------------------------------------
   // Salto directo a una pestaña del RCE (sin menú, Registro Clínico ni portada del RCE)
@@ -2329,7 +2333,7 @@
   // Primero los de la atención actual; los de otras atenciones, aparte y en gris. Los "En
   // Espera" llevan etiqueta. Se guardan solo en memoria.
   // ---------------------------------------------------------------------------
-  const farmacos = new Map(); // nombre del paciente → { actuales, otras, consultado, error, cargando }
+  const farmacos = new Map(); // paciente (pacienteFicha) → { actuales, otras, consultado, error, cargando }
 
   // Nombre corto: la presentación se cambia por la vía de administración (de la línea de la
   // indicación), p. ej. "CLOPIDOGREL COMPRIMIDO RECUBIERTO 75 MG" → "CLOPIDOGREL VO 75 MG",
@@ -2357,8 +2361,8 @@
 
   const frescoFarmacos = (e) => e && Date.now() - Math.max(e.consultado, e.intento || 0) < CONFIG.farmacosVigentes.vigenciaMin * 60000;
 
-  async function cargarFarmacos(nombre, { forzar = false } = {}) {
-    const previo = farmacos.get(nombre);
+  async function cargarFarmacos(pac, { forzar = false } = {}) {
+    const previo = farmacos.get(pac);
     if (previo?.cargando) return previo.cargando;
     if (!forzar && frescoFarmacos(previo)) return previo;
     const cfg = CONFIG.farmacosVigentes;
@@ -2371,11 +2375,11 @@
       })
       .catch((e) => ({ actuales: previo?.actuales || [], otras: previo?.otras || [], consultado: previo?.consultado || 0, intento: Date.now(), error: e.message }))
       .then((e) => {
-        farmacos.set(nombre, e);
+        farmacos.set(pac, e);
         redibujar();
         return e;
       });
-    farmacos.set(nombre, { ...(previo || { actuales: [], otras: [], consultado: 0 }), cargando });
+    farmacos.set(pac, { ...(previo || { actuales: [], otras: [], consultado: 0 }), cargando });
     redibujar();
     return cargando;
   }
@@ -2389,16 +2393,16 @@
 
   // Ventana flotante (abajo a la izquierda por defecto, arrastrable, se pliega con un clic)
   function actualizarMedsFlotante() {
-    const nombre = document.querySelector(SEL.bannerNombre)?.textContent.trim();
+    const pac = pacienteFicha();
     let win = document.getElementById('almah-meds-flot');
-    if (!nombre) {
+    if (!pac) {
       if (win) win.hidden = true;
       return;
     }
-    let e = farmacos.get(nombre);
+    let e = farmacos.get(pac);
     if (!medsPlegado && (!e || (!e.cargando && !frescoFarmacos(e)))) {
-      medir('Fármacos vigentes (ficha, automático)', () => cargarFarmacos(nombre));
-      e = farmacos.get(nombre);
+      medir('Fármacos vigentes (ficha, automático)', () => cargarFarmacos(pac));
+      e = farmacos.get(pac);
     }
     e = e || { actuales: [], otras: [], consultado: 0, sinCargar: true };
     if (!win) {
@@ -2423,7 +2427,7 @@
       document.body.appendChild(win);
       window.addEventListener('resize', () => posicionMeds(win));
     }
-    const clave = `${nombre}|${e.cargando ? 'c' : ''}|${e.consultado}|${e.intento || ''}|${e.error || ''}|${e.sinCargar ? 's' : ''}|` +
+    const clave = `${pac}|${e.cargando ? 'c' : ''}|${e.consultado}|${e.intento || ''}|${e.error || ''}|${e.sinCargar ? 's' : ''}|` +
       Math.floor((Date.now() - e.consultado) / 60000);
     win.hidden = false;
     win.classList.toggle('almah-collapsed', medsPlegado);
@@ -2476,7 +2480,7 @@
         const pie = document.createElement('div');
         pie.className = 'almah-sv-pie';
         pie.append(pieConsulta(e),
-          mkBtn('🔄', 'Volver a consultar', () => cargarFarmacos(nombre, { forzar: true })),
+          mkBtn('🔄', 'Volver a consultar', () => cargarFarmacos(pac, { forzar: true })),
           mkBtn('↗ Ver en ALMA', 'Abrir RCE PRINCIPAL → Fármacos Vigentes', () =>
             run('Fármacos vigentes', () => abrirSubpestanaRCE('RCE PRINCIPAL', 'Fármacos Vigentes'))));
         cuerpo.appendChild(pie);
@@ -2658,7 +2662,7 @@
     { c: 'T°', re: /temperatura/, f: (v) => v.replace('.', ',') },
     { c: 'HGT', re: /hemoglucotest/ },
   ];
-  const signos = new Map(); // nombre del paciente → { tomas, consultado, error, cargando }
+  const signos = new Map(); // paciente (N° de episodio; ver pacienteFicha) → { tomas, consultado, error, cargando }
 
   const tokenXsrf = () => decodeURIComponent((document.cookie.match(/XSRF-TOKEN=([^;]+)/) || [])[1] || '');
   const paramHash = (k) => (location.hash.match(new RegExp(`[?&]${k}=([^&]+)`)) || [])[1];
@@ -2681,9 +2685,10 @@
   // Se reutilizan mapaMin minutos; al usarlos se compara el nombre con el de la tarjeta (si
   // cambió el paciente de la cama, se vuelven a pedir). La respuesta pesa ~35–135 KB.
   let camasMapa = { contexto: null, t: 0, porCama: new Map(), pidiendo: null };
+  // Algunos mapas (p. ej. abiertos desde otro perfil) no llevan CONTEXT en la dirección
+  const contextoMapa = () => paramHash('CONTEXT') || location.hash.split('?')[0];
   function datosCamasMapa({ forzar = false } = {}) {
-    // Algunos mapas (p. ej. abiertos desde otro perfil) no llevan CONTEXT en la dirección
-    const ctx = paramHash('CONTEXT') || location.hash.split('?')[0];
+    const ctx = contextoMapa();
     if (!forzar && camasMapa.contexto === ctx && Date.now() - camasMapa.t < CONFIG.signosVitales.mapaMin * 60000) {
       return Promise.resolve(camasMapa.porCama);
     }
@@ -2750,8 +2755,8 @@
   const redibujar = () => setTimeout(() => activo && decorarTodo(), 0);
   const fresco = (e) => e && Date.now() - Math.max(e.consultado, e.intento || 0) < CONFIG.signosVitales.vigenciaMin * 60000;
 
-  async function cargarSignos(nombre, campos, { forzar = false } = {}) {
-    const previo = signos.get(nombre);
+  async function cargarSignos(pac, campos, { forzar = false } = {}) {
+    const previo = signos.get(pac);
     if (previo?.cargando) return previo.cargando;
     if (!forzar && fresco(previo)) return previo;
     const cfg = CONFIG.signosVitales;
@@ -2760,11 +2765,11 @@
       .then((j) => ({ tomas: tomasDeRespuesta(j.componentData), consultado: Date.now() }))
       .catch((e) => ({ tomas: previo?.tomas || [], consultado: previo?.consultado || 0, intento: Date.now(), error: e.message }))
       .then((e) => {
-        signos.set(nombre, e);
+        signos.set(pac, e);
         redibujar();
         return e;
       });
-    signos.set(nombre, { ...(previo || { tomas: [], consultado: 0 }), cargando });
+    signos.set(pac, { ...(previo || { tomas: [], consultado: 0 }), cargando });
     redibujar();
     return cargando;
   }
@@ -2777,7 +2782,8 @@
     if (cfg.nivelUti.test(t)) return 'uti';
     return cfg.nivelUci.test(t) ? 'uci' : null;
   }
-  // Tipo de cama visto en el mapa, por paciente (para usarlo luego en su ficha)
+  // Tipo de cama visto en el mapa, por "cama|nombre" (para usarlo luego en su ficha, cuyo
+  // encabezado muestra los dos; no necesita los datos del mapa)
   const nivelPorPaciente = new Map();
   const nivelDeCama = (bed) => nivelCritico(bed.querySelector(SEL.bedTipo)?.getAttribute('title')) ||
     nivelCritico(unidadVisible());
@@ -2835,7 +2841,7 @@
     if (!nombre || !cama) return;
     try {
       const ids = await idsDeCama(bed);
-      await cargarSignos(nombre, [['EpisodeID', ids.episodeId], ['PatientID', ids.id], ['mradm', ids.mradm]], { forzar });
+      await cargarSignos(ids.episodio || nombre, [['EpisodeID', ids.episodeId], ['PatientID', ids.id], ['mradm', ids.mradm]], { forzar });
     } catch (e) {
       toast(`Signos vitales (${cama}): ${e.message}`, true);
     }
@@ -2844,9 +2850,13 @@
   function decorarSignosCamas() {
     document.querySelectorAll(SEL.bed).forEach((bed) => {
       const nombre = bed.querySelector(SEL.bedNombre)?.textContent.trim();
+      const cama = bed.querySelector('[id$="-header-title"]')?.textContent.trim();
       const nivel = nombre ? nivelDeCama(bed) : null;
-      if (nombre) nivelPorPaciente.set(nombre, nivel);
-      const e = nombre && signos.get(nombre);
+      if (nombre) nivelPorPaciente.set(`${cama}|${nombre}`, nivel);
+      // Los signos se guardan por N° de episodio, que sale de los datos del mapa en memoria
+      // (están desde que se pidieron los signos de la cama); sin ellos no hay nada que mostrar
+      const ids = camasMapa.contexto === contextoMapa() ? camasMapa.porCama.get(cama) : null;
+      const e = nombre && ids?.nombre === nombre ? signos.get(ids.episodio || nombre) : null;
       let caja = bed.querySelector('.almah-sv');
       if (!e) {
         caja?.remove();
@@ -2884,17 +2894,17 @@
   try { svPlegado = localStorage.getItem('almah-sv-plegado') === '1'; } catch (e) { /* sin storage */ }
 
   function actualizarSignosFlotante() {
-    const nombre = document.querySelector(SEL.bannerNombre)?.textContent.trim();
+    const pac = pacienteFicha();
     let win = document.getElementById('almah-sv-flot');
-    if (!nombre) {
+    if (!pac) {
       if (win) win.hidden = true;
       return;
     }
-    let e = signos.get(nombre);
+    let e = signos.get(pac);
     // Plegada: no se pide nada hasta que la abras
     if (!svPlegado && (!e || (!e.cargando && !fresco(e)))) {
-      medir('Signos vitales (ficha, automático)', () => cargarSignos(nombre, [])); // llave de la página
-      e = signos.get(nombre);
+      medir('Signos vitales (ficha, automático)', () => cargarSignos(pac, [])); // llave de la página
+      e = signos.get(pac);
     }
     e = e || { tomas: [], consultado: 0, sinCargar: true };
     if (!win) {
@@ -2919,8 +2929,9 @@
       document.body.appendChild(win);
       window.addEventListener('resize', () => posicionSV(win));
     }
-    const nivel = nivelPorPaciente.has(nombre) ? nivelPorPaciente.get(nombre) : nivelCritico(unidadVisible());
-    const clave = `${nombre}|${e.cargando ? 'c' : ''}|${e.consultado}|${e.intento || ''}|${e.error || ''}|${nivel}|${Math.floor((Date.now() - e.consultado) / 60000)}`;
+    const enCama = `${document.querySelector(SEL.bannerCama)?.textContent.trim()}|${document.querySelector(SEL.bannerNombre)?.textContent.trim()}`;
+    const nivel = nivelPorPaciente.has(enCama) ? nivelPorPaciente.get(enCama) : nivelCritico(unidadVisible());
+    const clave = `${pac}|${e.cargando ? 'c' : ''}|${e.consultado}|${e.intento || ''}|${e.error || ''}|${nivel}|${Math.floor((Date.now() - e.consultado) / 60000)}`;
     win.hidden = false;
     win.classList.toggle('almah-collapsed', svPlegado);
     if (win.dataset.clave !== clave) {
@@ -2951,7 +2962,7 @@
         const pie = document.createElement('div');
         pie.className = 'almah-sv-pie';
         pie.append(pieConsulta(e),
-          mkBtn('🔄', 'Volver a consultar', () => cargarSignos(nombre, [], { forzar: true })),
+          mkBtn('🔄', 'Volver a consultar', () => cargarSignos(pac, [], { forzar: true })),
           mkBtn('↗ Ver todo', 'Abrir Parámetros Clínicos → Signos Vitales', () => run('Signos vitales', () => signosVitales())));
         cuerpo.appendChild(pie);
       }
