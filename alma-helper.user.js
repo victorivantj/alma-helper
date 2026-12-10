@@ -659,8 +659,11 @@
     try {
       await Promise.race([tarea, limite]);
     } catch (e) {
-      console.error('[ALMA Helper]', name, e);
-      toast(`${name}: ${e.message}`, true);
+      // FlujoCancelado: lo canceló el usuario en un cuadro, que ya avisó; no es un error
+      if (!(e instanceof FlujoCancelado)) {
+        console.error('[ALMA Helper]', name, e);
+        toast(`${name}: ${e.message}`, true);
+      }
     } finally {
       clearTimeout(reloj);
       f.cancelado = true;
@@ -1331,22 +1334,45 @@
     document.querySelector(SEL.panelActual)?.getAttribute('aria-disabled') === 'false';
 
   // Abre tu entrada de hoy ("Actual") o crea la del tipo de configEvolucion() ("Nuevo")
-  // y devuelve la acción que calza con `patrones` (la primera que exista)
-  async function accionDeEntradaHoy({ nueva = false, patrones, nombre }) {
+  // y devuelve la acción que calza con `patrones` (la primera que exista).
+  // Crear la entrada queda en ALMA: si el flujo partió desde una cama del mapa (donde un
+  // clic puede caer en la cama vecina) se confirma antes, nombrando cama y paciente.
+  // `confirmada`: quien llama ya preguntó (Cuidados enf).
+  async function accionDeEntradaHoy({ nueva = false, patrones, nombre, confirmada = false }) {
     if (hayEntradaActual() && !nueva) {
       toast('Abriendo la evolución de hoy…', false, 30000);
       document.querySelector(SEL.panelActual).click();
     } else {
+      const p = flujoActual?.paciente;
+      if (!confirmada && p?.cama) {
+        const r = await preguntar(`Se creará tu evolución de hoy en ${p.cama} · ${p.nombre}. ¿Continuar?`, [
+          { valor: 'si', texto: '📝 Crear la evolución de hoy', tecla: 'c' },
+        ]);
+        if (r !== 'si') {
+          toast('No se creó la evolución', false, 4000);
+          throw new FlujoCancelado('cancelado por el usuario');
+        }
+      }
       toast('Creando la evolución nueva (puede tardar ~25 s)…', false, 30000);
       document.querySelector(SEL.panelNuevo).click();
-      const fila = await waitFor(
-        () =>
-          [...document.querySelectorAll(SEL.tipoEntradaRow)].find(
-            (r) => /-row-\d+$/.test(r.id) && configEvolucion().tipoEntrada.test(r.textContent.trim())
-          ),
-        { timeout: 10000 }
+      const tiposEvolucion = () => [...document.querySelectorAll(SEL.tipoEntradaRow)].filter(
+        (r) => /-row-\d+$/.test(r.id) && configEvolucion().tipoEntrada.test(r.textContent.trim())
       );
-      if (!fila) throw new Error('no apareció el tipo de entrada "Evolución" en Nuevo');
+      if (!(await waitFor(() => tiposEvolucion().length, { timeout: 10000 })))
+        throw new Error('no apareció el tipo de entrada "Evolución" en Nuevo');
+      await sleep(400); // la lista de tipos termina de dibujarse
+      let fila = tiposEvolucion()[0];
+      // Más de un tipo "Evolución" (depende del perfil y la unidad): se pregunta cuál
+      if (tiposEvolucion().length > 1) {
+        const nombres = tiposEvolucion().map((r) => r.textContent.replace(/\s+/g, ' ').trim());
+        const elegido = await preguntar('Hay más de un tipo de evolución. ¿Cuál crear?',
+          nombres.map((t, i) => ({ valor: t, texto: escaparHtml(t), tecla: String(i + 1) })));
+        fila = elegido && tiposEvolucion().find((r) => r.textContent.replace(/\s+/g, ' ').trim() === elegido);
+        if (!fila) {
+          toast('No se creó la evolución', false, 4000);
+          throw new FlujoCancelado('cancelado por el usuario');
+        }
+      }
       comprobarPaciente();
       fila.querySelector(SEL.tipoEntradaNuevo).click();
     }
@@ -1391,7 +1417,7 @@
       ]);
       if (r !== 'si') return;
     }
-    const accion = await accionDeEntradaHoy({ nombre: 'Cuidados de Enfermería', patrones: [CONFIG.accionCuidadosEnfermeria] });
+    const accion = await accionDeEntradaHoy({ nombre: 'Cuidados de Enfermería', patrones: [CONFIG.accionCuidadosEnfermeria], confirmada: true });
     accion.click();
   }
 
