@@ -915,11 +915,15 @@
     if (!tuid) return false;
     const antes = location.hash;
     location.hash = `#/Chart/${ruta}?TUID=${tuid}&TUID=0&Dialog=2`;
-    // 'ok' = pestaña y paciente correctos; 'otro' = cargó con otro paciente (se corrige al tiro)
+    // 'ok' = pestaña y paciente correctos; 'otro' = cargó con otro paciente (se corrige al
+    // tiro). El 'ok' también debe mantenerse (1 s): dentro de la ficha, el encabezado puede
+    // seguir mostrando un momento al paciente anterior.
     const r = await waitFor(() => {
       if (location.hash === antes || !pestanasAbiertas().includes(normalizar(tab))) return null;
       const enBanner = episodioActual();
-      return enBanner === episodio ? 'ok' : enBanner && confirmado(`otro|${tab}`, enBanner) ? 'otro' : null;
+      if (!enBanner) return null;
+      if (enBanner === episodio) return confirmado(`ok|${tab}`, enBanner, 1000) ? 'ok' : null;
+      return confirmado(`otro|${tab}`, enBanner) ? 'otro' : null;
     }, { timeout: 12000 });
     if (r === 'ok') return true;
     // Falló (otro paciente o no cargó): se olvida lo aprendido y se vuelve a la pantalla de
