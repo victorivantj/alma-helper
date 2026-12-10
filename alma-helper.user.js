@@ -2203,8 +2203,11 @@
       modosProgramados.find((o) => o.clave === b.dataset.almahModo)?.actualizar(b));
     Object.assign(m, { clave, etiqueta, actualizar });
     m.activar = async () => {
+      // Sin N° de episodio en pantalla no hay a qué paciente atar el modo
+      const episodio = episodioActual();
+      if (!episodio) throw new Error('la pantalla aún no muestra el N° de episodio del paciente: no se activó. Espera a que termine de cargar y repite');
       for (const o of modosProgramados) if (o !== m && o.activo) await o.desactivar({ restaurar: false, aviso: false });
-      Object.assign(m, { activo: true, episodio: episodioActual() });
+      Object.assign(m, { activo: true, episodio });
       redibujar();
       const obj = calcular();
       await fijarCabecera(obj);
