@@ -336,6 +336,48 @@
         { titulo: 'Paracetamol 500 mg', buscar: 'paracetamol', producto: 'PARACETAMOL COMPRIMIDO 500 MG' },
       ] },
     ],
+    // 🫀 Procedimientos (solo médicos): cada uno abre su formulario de ALMA, llena lo fijo y
+    // muestra una ventana con lo que decide el médico. Nunca guarda.
+    //   formulario: 'ambulatorio' (••• → Solicitudes Clínicas → Sol. Proc. Amb → Nuevo)
+    //               o 'pabellon' (••• → Solicitud Pabellón)
+    //   Cada campo fijo: { buscar (lo que se escribe en el buscador de ALMA), nombre (texto
+    //   exacto de la fila, sin distinguir tildes ni mayúsculas) }.
+    //   diagnosticos: los frecuentes, por código CIE-10 (el nombre es solo para la ventana).
+    procedimientos: [
+      { titulo: 'Ecocardiograma', icono: '🫀', tecla: 'e', formulario: 'ambulatorio',
+        especialidad: { buscar: 'ecocard', nombre: 'Sala de Ecocardiografía Hospitalizado HSJD' },
+        prestacion: { buscar: 'ecocardiograma', nombre: 'Ecocardiograma bidimensional doppler color' },
+        prioridades: ['P1', 'P2', 'P3'], prioridad: 'P2',
+        // Aviso si ya hay una solicitud de esta especialidad que no esté egresada
+        yaSolicitado: 'ecocardiograf',
+        fundamentosObligatorio: true,
+        // Lista provisoria: por definir con el usuario
+        diagnosticos: [
+          { codigo: 'I50.9', nombre: 'Insuficiencia cardíaca, no especificada' },
+          { codigo: 'I21.9', nombre: 'Infarto agudo del miocardio, sin otra especificación' },
+        ] },
+      { titulo: 'Coronariografía', icono: '🫀', tecla: 'c', formulario: 'pabellon',
+        area: { buscar: 'hemodinamia', nombre: 'SALA DE PROCEDIMIENTOS DE HEMODINAMIA Y ELECTROFISIOLOGIA' },
+        prioridades: ['Mediata', 'Inmediata'], prioridad: 'Mediata',
+        // Hemodinamistas, en el orden de ALMA; el primero queda por defecto. ALMA lista a cada
+        // uno una vez por especialidad: se elige la fila de `especialidad`.
+        cirujanos: [
+          { nombre: 'MARIN TORCAT', buscar: 'MARIN TORCAT', corto: 'Dr. Marín' },
+          { nombre: 'FLEMING MEZA', buscar: 'FLEMING MEZA', corto: 'Dr. Fleming' },
+          { nombre: 'DORON ROTHLEDER', buscar: 'DORON ROTHLEDER', corto: 'Dr. Doron' },
+          { nombre: 'LARA BOADA', buscar: 'LARA BOADA', corto: 'Dr. Lara' },
+        ],
+        especialidadCirujano: 'Cardiologia',
+        procedimiento: { buscar: '1701019', codigo: '1701019' }, // cinecoronariografía derecha y/o izquierda
+        tiempoMin: '45',
+        sitio: { buscar: 'coraz', nombre: 'Corazón' },
+        fundamentosObligatorio: false,
+        // Lista provisoria: por definir con el usuario
+        diagnosticos: [
+          { codigo: 'I21.9', nombre: 'Infarto agudo del miocardio, sin otra especificación' },
+          { codigo: 'I20.0', nombre: 'Angina inestable' },
+        ] },
+    ],
     atajos: {
       notasMedicas: { alt: true, key: 'n' },
       notasInterconsultores: { alt: true, key: '4' },
@@ -433,12 +475,23 @@
     bedTipo: '[id$="-header-typeIcon"]', // ícono con title "Cama Critica - UCI" / "Cama Crítica - UTI"
     bannerUnidad: '#PAPerson_Banner-row-0-item-BANNERWARDDesc', // "UPC CORONARIA - HSJD"
     bannerCama: '[id^="PAPerson_Banner"][id$="-item-BANNERBEDCode"]', // igual al título de la cama en el mapa
+    // 🫀 Procedimientos. Sol. Proc. Amb: lista de solicitudes del paciente y "Detalles de
+    // Referencia" (Nuevo). Solicitud Pabellón: "Reserva Pabellón". Ids de campos: sufijos.
+    procAmbNuevo: '#PAWaitingListInquiry_List_0-item-New-link',
+    procAmbEspecialidadFila: '[id^="PAWaitingListInquiry_List_0-row-"][id$="-item-Department-link"]',
+    procAmbCampo: (c) => `PAWaitingList_Edit_0-item-${c}`,
+    procAmbGuardar: '#PAWaitingList_Edit_0-button-update1',
+    pabellonCampo: (c) => `RBOperatingRoom_Edit_0-item-${c}`,
+    pabellonGuardar: '#RBOperatingRoom_Edit_0-button-update1',
   };
 
   // Opciones del menú ••• del paciente (id = sufijo de tc_ActionMenu-menu-<id>)
   const MENU = {
     registroClinico: { id: 'CLXX.CF.EncRec', texto: 'Registro Clínico' },
     indicaciones: { id: 'CHILE.FDT.Order', texto: 'Indicaciones' },
+    // padre: submenú que hay que desplegar antes (su flecha es <id del padre>-toggle)
+    solProcAmb: { id: 'CLXX.OP.Sol.Proc.Ambulatorio', texto: 'Sol. Proc. Amb', padre: 'CLXX.WL.LE Menú Principal' },
+    solPabellon: { id: 'CLXX.IP.Request', texto: 'Solicitud Pabellón' },
   };
 
   // ---------------------------------------------------------------------------
@@ -684,6 +737,11 @@
     actionBtn = actionBtn || document.querySelector(SEL.bannerActionBtn);
     if (!actionBtn) throw new Error('abra primero un paciente');
     actionBtn.click();
+    if (opcion.padre) {
+      const toggle = await waitFor(`[id="tc_ActionMenu-menu-${opcion.padre}-toggle"]`);
+      if (!toggle) throw new Error(`no apareció el submenú de "${opcion.texto}"`);
+      if (!isVisible(document.querySelector(`[id="tc_ActionMenu-menu-${opcion.id}"]`))) toggle.click();
+    }
     const item = await waitFor(
       () =>
         document.querySelector(`[id="tc_ActionMenu-menu-${opcion.id}"]`) ||
@@ -2371,6 +2429,408 @@
   }
 
   // ---------------------------------------------------------------------------
+  // 🫀 Procedimientos: ecocardiograma (Sol. Proc. Amb) y coronariografía (Solicitud
+  // Pabellón), según CONFIG.procedimientos. Abre el formulario de ALMA del paciente, llena
+  // lo fijo y muestra una ventana con lo que decide el médico (prioridad, diagnóstico,
+  // fundamentos, hemodinamista). "Aceptar" lo pasa al formulario y deja Guardar resaltado:
+  // NUNCA guarda. "Completar en ALMA" deja el formulario para seguir a mano.
+  // ---------------------------------------------------------------------------
+
+  // Filas de un buscador (lookup) de ALMA, con el texto de cada columna normalizado
+  const filasBuscador = (id) => [...document.querySelectorAll(`tr[id^="${id}-lookupRow-"]`)]
+    .map((fila) => ({ fila, celdas: [...fila.querySelectorAll('td')].map((td) => normalizar(td.textContent)) }));
+
+  // Escribe `buscar` en el buscador `id` y presiona la fila en que calza(celdas); si hay
+  // varias, la que cumple preferir(celdas).
+  async function elegirEnBuscador(id, buscar, calza, nombre, preferir = null) {
+    const inp = document.getElementById(id);
+    if (!inp) throw new Error(`no está el campo ${nombre}`);
+    comprobarPaciente();
+    // El buscador de ALMA a veces ignora una escritura: se reintenta (vaciar y escribir)
+    let fila = null;
+    for (let intento = 0; intento < 3 && !fila; intento++) {
+      inp.focus();
+      if (intento) {
+        inp.value = '';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        await sleep(300);
+      }
+      inp.value = buscar;
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      fila = await waitFor(() => {
+        const filas = filasBuscador(id).filter((f) => calza(f.celdas));
+        return ((preferir && filas.find((f) => preferir(f.celdas))) || filas[0])?.fila;
+      }, { timeout: 5000 });
+    }
+    if (!fila) throw new Error(`no encontré "${nombre}" en el buscador de ALMA`);
+    fila.click();
+    if (!(await waitFor(() => inp.value.trim(), { timeout: 5000 })))
+      throw new Error(`ALMA no aceptó "${nombre}"`);
+    await sleep(700);
+  }
+
+  // Vacía un buscador que se usó para consultar (y cierra su lista)
+  function vaciarBuscador(id) {
+    const inp = document.getElementById(id);
+    if (!inp || !inp.value) return;
+    inp.value = '';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+  }
+
+  const ESTADO_TERMINADO = /egreso|anulad|cancelad|rechazad|cerrad/;
+
+  // ••• → Solicitudes Clínicas → Sol. Proc. Amb → (aviso si ya hay una) → Nuevo
+  async function abrirSolProcAmb(actionBtn, proc) {
+    if (!document.querySelector(SEL.procAmbNuevo)) {
+      await abrirMenuPaciente(actionBtn, MENU.solProcAmb);
+      if (!(await waitFor(SEL.procAmbNuevo, { timeout: 15000 }))) throw new Error('no cargó Sol. Proc. Amb');
+      await sleep(1000);
+    }
+    const previas = [...document.querySelectorAll(SEL.procAmbEspecialidadFila)]
+      .filter((a) => normalizar(a.textContent).includes(proc.yaSolicitado))
+      .map((a) => {
+        const fila = a.id.replace(/-item-Department-link$/, '');
+        const estado = document.getElementById(`${fila}-item-Status-link`)?.textContent.trim() || '';
+        const fecha = document.getElementById(`${fila}-item-ApptDate-link`)?.textContent.trim() || '';
+        return { estado, fecha };
+      })
+      .filter((p) => !ESTADO_TERMINADO.test(normalizar(p.estado)));
+    if (previas.length) {
+      const otra = await preguntar(
+        `Este paciente ya tiene ${previas.length === 1 ? 'una solicitud' : `${previas.length} solicitudes`} de ${proc.titulo.toLowerCase()} sin egresar:`,
+        [{ valor: true, texto: '➕ Crear otra de todas formas', tecla: 'o' }],
+        previas.map((p) => `${p.estado || 'Sin estado'}${p.fecha ? ` · cita ${p.fecha}` : ''}`));
+      if (!otra) return false;
+    }
+    comprobarPaciente();
+    document.querySelector(SEL.procAmbNuevo).click();
+    if (!(await waitFor(() => document.getElementById(SEL.procAmbCampo('CTLOCDesc')), { timeout: 15000 })))
+      throw new Error('no se abrió la solicitud nueva');
+    await sleep(1200);
+    return true;
+  }
+
+  // ••• → Solicitud Pabellón
+  async function abrirPabellon(actionBtn) {
+    await abrirMenuPaciente(actionBtn, MENU.solPabellon);
+    if (!(await waitFor(() => document.getElementById(SEL.pabellonCampo('RESCTLOCDR')), { timeout: 15000 })))
+      throw new Error('no cargó Solicitud Pabellón');
+    await sleep(1200);
+    return true;
+  }
+
+  async function ponerCirujano(proc, cirujano) {
+    const id = SEL.pabellonCampo('RBOPSurgeonDR');
+    const esp = normalizar(proc.especialidadCirujano || '');
+    const actual = normalizar(document.getElementById(id)?.value || '');
+    const espActual = normalizar(document.getElementById(SEL.pabellonCampo('RBOPOperDepartmentDR'))?.value || '');
+    if (actual === normalizar(cirujano.nombre) && (!esp || espActual === esp)) return;
+    await elegirEnBuscador(id, cirujano.buscar, (c) => c[0] === normalizar(cirujano.nombre), cirujano.nombre,
+      esp ? (c) => c.includes(esp) : null);
+  }
+
+  // Cómo se llena cada formulario: lo fijo y lo que viene de la ventana
+  const FORMULARIOS = {
+    ambulatorio: {
+      nombre: 'Sol. Proc. Amb',
+      campo: SEL.procAmbCampo,
+      diagnostico: 'MRCIDDesc',
+      fundamentos: 'WLSpecialRequirements',
+      prioridad: 'WLPDesc',
+      guardar: SEL.procAmbGuardar,
+      abrir: abrirSolProcAmb,
+      async llenarFijo(proc) {
+        const c = SEL.procAmbCampo;
+        await elegirEnBuscador(c('CTLOCDesc'), proc.especialidad.buscar,
+          (x) => x.includes(normalizar(proc.especialidad.nombre)), proc.especialidad.nombre);
+        await elegirEnBuscador(c('SERDesc'), proc.prestacion.buscar,
+          (x) => x.includes(normalizar(proc.prestacion.nombre)), proc.prestacion.nombre);
+      },
+    },
+    pabellon: {
+      nombre: 'Solicitud Pabellón',
+      campo: SEL.pabellonCampo,
+      diagnostico: 'RBOPPreopDiagnDR',
+      fundamentos: 'RBOPPreOpDiagnosis',
+      prioridad: 'RBPDesc',
+      guardar: SEL.pabellonGuardar,
+      abrir: abrirPabellon,
+      async llenarFijo(proc) {
+        const c = SEL.pabellonCampo;
+        await elegirEnBuscador(c('RESCTLOCDR'), proc.area.buscar,
+          (x) => x.includes(normalizar(proc.area.nombre)), proc.area.nombre);
+        await ponerCirujano(proc, proc.cirujanos[0]);
+        // El código va en la 2ª columna; la búsqueda también trae p. ej. "1701019-1"
+        await elegirEnBuscador(c('RBOPOperationDR'), proc.procedimiento.buscar,
+          (x) => x[1] === normalizar(proc.procedimiento.codigo), `procedimiento ${proc.procedimiento.codigo}`);
+        const tiempo = document.getElementById(c('RBOPEstimatedTime'));
+        if (!tiempo) throw new Error('no está el campo Tiempo Estimado');
+        comprobarPaciente();
+        fijarCampo(tiempo, proc.tiempoMin);
+        await sleep(500);
+        await elegirEnBuscador(c('BODSDesc'), proc.sitio.buscar,
+          (x) => x[0] === normalizar(proc.sitio.nombre), proc.sitio.nombre);
+      },
+    },
+  };
+
+  async function ponerPrioridad(form, valor) {
+    const id = form.campo(form.prioridad);
+    if (normalizar(document.getElementById(id)?.value || '') === normalizar(valor)) return;
+    await elegirEnBuscador(id, valor, (c) => c[0] === normalizar(valor), `prioridad ${valor}`);
+  }
+
+  function resaltar(...els) {
+    els.filter(Boolean).forEach((el) => el.classList.add('almah-resaltar'));
+  }
+
+  // Menú del botón: qué procedimiento, luego su formulario y la ventana
+  async function solicitarProcedimiento(actionBtn) {
+    const proc = await preguntar('¿Qué quieres solicitar?',
+      CONFIG.procedimientos.map((p) => ({ valor: p, texto: `${p.icono} ${p.titulo}`, tecla: p.tecla })));
+    if (!proc) return;
+    const form = FORMULARIOS[proc.formulario];
+    toast(`${proc.titulo}: abriendo ${form.nombre}…`, false, 15000);
+    if (!(await form.abrir(actionBtn, proc))) return;
+    toast(`${proc.titulo}: llenando los datos fijos…`, false, 30000);
+    await form.llenarFijo(proc);
+    await ponerPrioridad(form, proc.prioridad);
+    toast(`${proc.titulo}: completa la ventana`, false, 2000);
+    const r = await ventanaProcedimiento(proc, form);
+    const diag = document.getElementById(form.campo(form.diagnostico));
+    const fund = document.getElementById(form.campo(form.fundamentos));
+    vaciarBuscador(form.campo(form.diagnostico)); // lo que quedó de buscar en la ventana
+    await sleep(500);
+    if (!r) {
+      toast(`${proc.titulo}: el formulario quedó abierto sin guardar. Para descartarlo, sal con «Volver a:».`, false, 8000);
+      return;
+    }
+    if (r.accion === 'alma') {
+      resaltar(diag, fund);
+      diag?.focus();
+      toast(`${proc.titulo}: completa lo resaltado, revisa y presiona Guardar.`, false, 8000);
+      return;
+    }
+    toast(`${proc.titulo}: completando el formulario…`, false, 30000);
+    await ponerPrioridad(form, r.prioridad);
+    if (r.cirujano) await ponerCirujano(proc, r.cirujano);
+    await elegirEnBuscador(form.campo(form.diagnostico), r.diagnostico.codigo,
+      (c) => c[0] === normalizar(r.diagnostico.codigo), `diagnóstico ${r.diagnostico.codigo}`);
+    if (r.fundamentos) {
+      if (!fund) throw new Error('no está el campo de fundamentos');
+      comprobarPaciente();
+      fijarCampo(fund, r.fundamentos);
+    }
+    const guardar = document.querySelector(form.guardar);
+    resaltar(guardar);
+    guardar?.scrollIntoView({ block: 'center' });
+    toast(`${proc.titulo}: formulario completo. Revisa y guarda.`, false, 4000);
+    mostrarGuardarSolicitud(proc, form, r);
+  }
+
+  // Tarjeta al medio de la pantalla con el resumen y un botón grande que presiona el
+  // Guardar de ALMA. Lo presiona el médico: el script no guarda por su cuenta. Antes de
+  // presionarlo comprueba que siga el mismo formulario del mismo paciente.
+  function mostrarGuardarSolicitud(proc, form, r) {
+    document.getElementById('almah-guardar-sol')?.remove();
+    const episodio = episodioActual();
+    const ruta = location.hash;
+    const tarjeta = document.createElement('div');
+    tarjeta.id = 'almah-guardar-sol';
+    const titulo = document.createElement('h3');
+    titulo.textContent = `${proc.icono} ${proc.titulo}: formulario completo`;
+    const ul = document.createElement('ul');
+    [
+      `Prioridad: ${r.prioridad}`,
+      r.cirujano && `Hemodinamista: ${r.cirujano.corto}`,
+      `Diagnóstico: ${r.diagnostico.codigo} · ${r.diagnostico.nombre}`,
+      r.fundamentos && `Fundamentos: ${r.fundamentos.length > 140 ? `${r.fundamentos.slice(0, 140)}…` : r.fundamentos}`,
+    ].filter(Boolean).forEach((t) => ul.appendChild(Object.assign(document.createElement('li'), { textContent: t })));
+    const cerrar = () => {
+      document.removeEventListener('keydown', teclas, true);
+      window.removeEventListener('hashchange', cerrar);
+      tarjeta.remove();
+    };
+    const teclas = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      cerrar();
+    };
+    const grande = mkBtn('💾 Guardar solicitud', 'Presiona el Guardar de ALMA (resaltado en naranjo)', async () => {
+      const boton = document.querySelector(form.guardar);
+      if (location.hash !== ruta || !boton || (episodio && episodioActual() !== episodio)) {
+        cerrar();
+        toast('La pantalla cambió: no se guardó nada. Revisa el formulario y usa el Guardar de ALMA.', true, 8000);
+        return;
+      }
+      grande.disabled = true;
+      grande.textContent = 'Guardando…';
+      boton.click();
+      // Si ALMA guarda, sale del formulario; si se queda, hay algo que corregir
+      const fin = Date.now() + 15000;
+      while (Date.now() < fin && document.querySelector(form.guardar)) await pausa(300);
+      cerrar();
+      if (document.querySelector(form.guardar))
+        toast(`${proc.titulo}: ALMA no salió del formulario. Revisa sus mensajes y guarda desde ahí.`, true, 10000);
+      else toast(`${proc.titulo}: solicitud guardada.`, false, 6000);
+    });
+    grande.className = 'almah-btn almah-guardar-grande';
+    const revisar = mkBtn('Ocultar para revisar el formulario', 'Cierra esta tarjeta (Esc); el Guardar de ALMA queda resaltado', cerrar);
+    revisar.className = 'almah-btn almah-cancelar';
+    const nota = document.createElement('small');
+    nota.textContent = 'Revisa lo que quedó en el formulario antes de guardar.';
+    tarjeta.append(titulo, ul, grande, revisar, nota);
+    document.addEventListener('keydown', teclas, true);
+    window.addEventListener('hashchange', cerrar);
+    document.body.appendChild(tarjeta);
+  }
+
+  // Ventana del procedimiento. Devuelve { accion: 'aceptar', prioridad, cirujano,
+  // diagnostico: { codigo, nombre }, fundamentos }, { accion: 'alma' } o null (Cancelar/Esc).
+  // El buscador de diagnósticos usa el del formulario de ALMA (mismo CIE-10): escribe ahí
+  // y muestra sus filas.
+  function ventanaProcedimiento(proc, form) {
+    const flujo = flujoActual;
+    flujo?.pausar(); // el tiempo que tardas en completar no cuenta para el tiempo máximo
+    const idDiag = form.campo(form.diagnostico);
+    return new Promise((resolve) => {
+      const fondo = document.createElement('div');
+      fondo.id = 'almah-proc';
+      const caja = document.createElement('div');
+      caja.className = 'almah-proc-caja';
+      fondo.appendChild(caja);
+      const el = (tag, props = {}, ...hijos) => {
+        const e = Object.assign(document.createElement(tag), props);
+        e.append(...hijos);
+        return e;
+      };
+      caja.append(el('h3', { textContent: `${proc.icono} ${proc.titulo}` }));
+
+      // Prioridad
+      let prioridad = proc.prioridad;
+      const prios = el('div', { className: 'almah-proc-opciones' });
+      proc.prioridades.forEach((p) => {
+        const b = el('button', { type: 'button', className: 'almah-btn', textContent: p });
+        b.classList.toggle('almah-activo', p === prioridad);
+        b.addEventListener('click', () => {
+          prioridad = p;
+          prios.querySelectorAll('button').forEach((x) => x.classList.toggle('almah-activo', x === b));
+        });
+        prios.append(b);
+      });
+      caja.append(el('label', { textContent: 'Prioridad' }), prios);
+
+      // Hemodinamista (coronariografía)
+      let selCirujano = null;
+      if (proc.cirujanos) {
+        selCirujano = el('select', { className: 'almah-select' });
+        proc.cirujanos.forEach((c, i) => selCirujano.append(new Option(`${c.corto} (${c.nombre})`, String(i))));
+        caja.append(el('label', { textContent: 'Hemodinamista' }), selCirujano);
+      }
+
+      // Diagnóstico: frecuentes + buscador CIE-10 de ALMA
+      let diagnostico = null;
+      const elegido = el('div', { className: 'almah-proc-elegido', textContent: 'Ninguno elegido' });
+      const marcar = (d) => {
+        diagnostico = d;
+        elegido.textContent = `✔ ${d.codigo} · ${d.nombre}`;
+        elegido.classList.add('almah-ok');
+        caja.querySelectorAll('.almah-proc-diag').forEach((b) => b.classList.toggle('almah-activo', b.dataset.codigo === d.codigo));
+      };
+      const botonDiag = (d) => {
+        const b = el('button', { type: 'button', className: 'almah-btn almah-proc-diag', textContent: `${d.codigo} · ${d.nombre}` });
+        b.dataset.codigo = d.codigo;
+        b.addEventListener('click', () => marcar(d));
+        return b;
+      };
+      const frecuentes = el('div', { className: 'almah-proc-lista' }, ...proc.diagnosticos.map(botonDiag));
+      const buscador = el('input', { type: 'text', className: 'almah-proc-buscar', placeholder: 'Buscar en CIE-10: nombre con tildes o código (mín. 3 caracteres)…' });
+      const resultados = el('div', { className: 'almah-proc-lista' });
+      let espera = null;
+      let consulta = 0;
+      const buscar = async () => {
+        const q = buscador.value.trim();
+        const yo = ++consulta;
+        if (q.length < 3) { resultados.replaceChildren(); return; }
+        const inp = document.getElementById(idDiag);
+        if (!inp) { resultados.textContent = 'No encontré el campo de diagnóstico en ALMA.'; return; }
+        const antes = filasBuscador(idDiag).map((f) => f.celdas.join('|')).join('/');
+        const pos = buscador.selectionStart;
+        resultados.textContent = 'Buscando…';
+        // El buscador de ALMA solo busca mientras su campo tiene el foco: se le deja hasta
+        // que llegan las filas y después vuelve a esta ventana
+        inp.focus();
+        inp.value = q;
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        const fin = Date.now() + 6000;
+        let filas = [];
+        while (Date.now() < fin) {
+          await pausa(300);
+          if (yo !== consulta || !fondo.isConnected) return;
+          filas = filasBuscador(idDiag);
+          if (filas.length && filas.map((f) => f.celdas.join('|')).join('/') !== antes) break;
+        }
+        await pausa(300);
+        if (yo !== consulta || !fondo.isConnected) return;
+        buscador.focus();
+        buscador.setSelectionRange(pos, pos);
+        filas = [...document.querySelectorAll(`tr[id^="${idDiag}-lookupRow-"]`)]
+          .map((f) => [...f.querySelectorAll('td')].map((td) => td.textContent.trim()))
+          .filter((c) => c[0]);
+        resultados.replaceChildren(...(filas.length
+          ? filas.slice(0, 15).map((c) => botonDiag({ codigo: c[0], nombre: c[1] || '' }))
+          : [el('small', { textContent: 'Sin resultados. El buscador de ALMA distingue tildes (p. ej. «aórtica»).' })]));
+      };
+      buscador.addEventListener('input', () => {
+        clearTimeout(espera);
+        espera = setTimeout(buscar, 700);
+      });
+      caja.append(el('label', { textContent: 'Hipótesis diagnóstica (CIE-10)' }), frecuentes, buscador, resultados, elegido);
+
+      // Fundamentos
+      const fundamentos = el('textarea', { rows: 3, placeholder: proc.fundamentosObligatorio
+        ? 'Breve fundamento de la solicitud' : 'Opcional: información del caso para el hemodinamista' });
+      caja.append(el('label', { textContent: `Fundamentos${proc.fundamentosObligatorio ? '' : ' (opcional)'}` }), fundamentos);
+
+      const aviso = el('div', { className: 'almah-proc-aviso' });
+      const cerrar = (valor) => {
+        clearTimeout(espera);
+        consulta++;
+        document.removeEventListener('keydown', teclas, true);
+        fondo.remove();
+        if (flujo && !flujo.cancelado) flujo.reanudar();
+        resolve(valor);
+      };
+      const aceptar = mkBtn('✔ Aceptar', 'Pasa todo al formulario de ALMA y deja Guardar resaltado (no guarda)', () => {
+        const texto = fundamentos.value.trim();
+        if (!diagnostico) { aviso.textContent = 'Elige un diagnóstico.'; return; }
+        if (proc.fundamentosObligatorio && !texto) { aviso.textContent = 'Escribe los fundamentos.'; fundamentos.focus(); return; }
+        cerrar({ accion: 'aceptar', prioridad, diagnostico, fundamentos: texto,
+          cirujano: selCirujano ? proc.cirujanos[+selCirujano.value] : null });
+      });
+      aceptar.classList.add('almah-proc-aceptar');
+      const alma = mkBtn('✏️ Completar en ALMA', 'Cierra esta ventana y deja el formulario de ALMA (ya con lo fijo) para llenarlo a mano', () =>
+        cerrar({ accion: 'alma' }));
+      const cancelar = mkBtn('Cancelar', 'Cierra esta ventana (Esc). El formulario queda abierto, sin guardar', () => cerrar(null));
+      cancelar.classList.add('almah-cancelar');
+      caja.append(aviso, el('div', { className: 'almah-proc-botones' }, aceptar, alma, cancelar),
+        el('small', { textContent: 'Nada se guarda hasta que tú presiones Guardar en ALMA.' }));
+      const teclas = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          cerrar(null);
+        }
+      };
+      document.addEventListener('keydown', teclas, true);
+      document.body.appendChild(fondo);
+      (proc.diagnosticos.length ? frecuentes.querySelector('button') : buscador)?.focus();
+    });
+  }
+
+  // ---------------------------------------------------------------------------
   // Botones en cada cama del mapa de piso
   // ---------------------------------------------------------------------------
   function decorarCamas() {
@@ -2383,6 +2843,9 @@
         bar.append(
           mkBtn('🩺 Evolucionar', 'Evolucionar (copia la evolución anterior)', () =>
             run('Evolucionar', () => evolucionDelDia(actionBtn), actionBtn)
+          ),
+          mkBtn('🫀 Procedim.', 'Solicitar un procedimiento (ecocardiograma, coronariografía…)', () =>
+            run('Procedimientos', () => solicitarProcedimiento(actionBtn), actionBtn)
           )
         );
       }
@@ -2458,6 +2921,7 @@
   // Panel flotante
   // ---------------------------------------------------------------------------
   function fmtAtajo(a) {
+    if (!a) return ''; // acción sin atajo
     return `${a.alt ? 'Alt+' : ''}${a.ctrl ? 'Ctrl+' : ''}${a.shift ? 'Shift+' : ''}${a.key.toUpperCase()}`;
   }
 
@@ -2477,6 +2941,7 @@
     { id: 'medicamentos', label: '💊 Medicamentos', fn: () => medicamentos() },
     { id: 'examenes', label: '🧪 Laboratorios', fn: () => examenes() },
     { id: 'documentos', label: '📄 Documentos', fn: () => documentos() },
+    { id: 'procedimientos', label: '🫀 Procedimientos', fn: () => solicitarProcedimiento(), perfil: 'medico' },
     { id: 'interconsultas', label: '📨 Interconsultas', fn: () => verInterconsultas() },
     { id: 'signosVitales', label: '📈 Signos vitales', fn: () => signosVitales() },
     // soloEn: el botón aparece (resaltado) solo cuando la función devuelve true
@@ -3226,7 +3691,7 @@
   // Deja ALMA como sin el script: quita botones, barras, resaltados y filtros
   function limpiarTodo() {
     document.querySelectorAll('.almah-bedbar, .almah-examenes, .almah-aviso, .almah-filtro-indic, .almah-badge, .almah-filtro-meds, .almah-ver-doc').forEach((e) => e.remove());
-    document.querySelectorAll('.almah-oculto, .almah-filtrada').forEach((e) => e.classList.remove('almah-oculto', 'almah-filtrada'));
+    document.querySelectorAll('.almah-oculto, .almah-filtrada, .almah-resaltar').forEach((e) => e.classList.remove('almah-oculto', 'almah-filtrada', 'almah-resaltar'));
     document.querySelectorAll('[data-almah-med]').forEach((e) => e.removeAttribute('data-almah-med'));
     document.documentElement.classList.remove('almah-sin-filtro-meds');
     document.getElementById('almah-panel')?.classList.remove('almah-hay-contexto');
@@ -3236,6 +3701,7 @@
     const sv = document.getElementById('almah-sv-flot');
     if (sv) sv.hidden = true;
     cerrarVentanaIC();
+    document.getElementById('almah-guardar-sol')?.remove();
   }
 
   function setActivo(valor) {
@@ -3266,6 +3732,7 @@
       ['Botones en cada cama (mapa de piso)', `<p>Accesos directos a las funciones del paciente sin pasar por el menú <b>•••</b>.</p>`],
       ['💊 Fármacos vigentes', '<p>Dentro de la ficha, una <b>ventana flotante</b> abajo a la izquierda muestra la sección <b>Fármacos Vigentes</b> de ALMA, sin abrir ninguna pantalla: primero los de esta atención y aparte, en gris, los de otras atenciones; los <b>en espera</b> llevan etiqueta. Los nombres se abrevian por vía (VO, EV, SC, IM). No se vuelve a consultar antes de 30 min (🔄 para actualizar) ni si la ventana está plegada. Un clic en su título la pliega o despliega, y se puede arrastrar.</p>'],
       medico && ['🩺 Evolucionar', `<p><kbd>${t('evolucion')}</kbd> Crea (o abre) tu evolución de hoy y copia el texto de la evolución más reciente de <b>otro médico</b>. Si hay varias notas médicas recientes (p. ej. una nota nocturna y la evolución del día), pregunta cuál copiar mostrando la hora de la entrada, el autor, el largo y el comienzo de cada nota (también cuando están en la misma entrada). Si ya guardaste la tuya, pregunta si quieres <b>editarla</b> o <b>agregar una nota</b>. Desde una cama del mapa, antes de <b>crear</b> la entrada confirma con la cama y el paciente. <b>Nunca guarda</b>: revisa y guarda tú.</p>`],
+      medico && ['🫀 Procedimientos', '<p>En cada cama (<b>🫀 Procedim.</b>) y en el panel dentro de la ficha. Elige <b>Ecocardiograma</b> (abre ••• → Solicitudes Clínicas → Sol. Proc. Amb → Nuevo; si el paciente ya tiene una solicitud de ecocardiograma sin egresar, pregunta antes) o <b>Coronariografía</b> (abre ••• → Solicitud Pabellón). El script llena lo fijo (especialidad y prestación; o área de hemodinamia, procedimiento 1701019, 45 min y sitio Corazón) y abre una ventana con lo que decides tú: prioridad (P2 o Mediata por defecto), hemodinamista (Dr. Marín por defecto), hipótesis diagnóstica (frecuentes o buscador del CIE-10 de ALMA) y fundamentos. <b>Aceptar</b> lo pasa al formulario, deja <b>Guardar</b> de ALMA resaltado en naranjo y muestra al medio un resumen con un botón grande <b>💾 Guardar solicitud</b> (hace lo mismo que el Guardar de ALMA; «Ocultar» para revisar el formulario antes). <b>Completar en ALMA</b> deja el formulario para llenarlo a mano. El script no guarda por su cuenta: la solicitud se guarda solo cuando tú presionas un Guardar.</p>'],
       ['🔒 Cerrar notas', `<p><kbd>${t('cerrarEvolucion')}</kbd> Bloquea (candado) tus registros de hoy y de ayer que sigan abiertos (evoluciones, notas, atenciones, valoraciones…), para cualquier profesional. Muestra la lista antes de confirmar; si hay de ambos días, puedes elegir bloquear todos o solo los de un día. Antes de cada candado comprueba que la fila siga siendo ese registro; si la lista cambió y no lo ubica con certeza, no bloquea y avisa. Luego ALMA pide su propia confirmación.</p>`],
       perfil === 'enfermeria' && ['📝 Evolución enf y 🛏️ Cuidados enf', `<p><kbd>${t('evolucion')}</kbd> <b>Evolución enf</b> crea (o abre) tu "Evolución Enfermería" de hoy y pega la plantilla de evolución (si la nota ya tiene texto, no la toca); desde una cama del mapa, antes de crearla confirma con la cama y el paciente. <b>Nunca guarda</b>: revisa y guarda tú. <kbd>${t('cuidadosEnf')}</kbd> <b>Cuidados enf</b> abre la acción «Cuidados de Enfermería» de tu entrada de hoy (si no la tienes, pregunta antes de crear tu Evolución de Enfermería). Reemplaza a Indicaciones en este perfil; ahí, <b>⏰ Inicio 8 AM</b> deja la fecha y hora de inicio de la cabecera a las 8:00 para todo lo que agregues (clic de nuevo para volver a la hora actual). Bajo cada ítem agregado, elige la duración (1 a 5 días) y la frecuencia, y presiona <b>⚙️ Programar</b>: pone prioridad Normal, la frecuencia, «Por N Día(s)» y las horas del Modelo Dosificación (p. ej. cada 12 h a las 18 y 06). No guarda: revisa y guarda con tu contraseña.</p>`],
       ['📝 Notas por profesión', `<p><kbd>${t('notasMedicas')}</kbd> Notas médicas` +
@@ -3347,7 +3814,8 @@
         plegarPanel();
         run(a.label, a.fn);
       });
-      btn.innerHTML = `<span>${a.label}</span><kbd>${fmtAtajo(CONFIG.atajos[a.id])}</kbd>`;
+      const atajo = fmtAtajo(CONFIG.atajos[a.id]);
+      btn.innerHTML = `<span>${a.label}</span>${atajo ? `<kbd>${atajo}</kbd>` : ''}`;
       btn.dataset.accion = a.id;
       if (a.soloEn) btn.hidden = true;
       body.appendChild(btn);
@@ -3461,6 +3929,7 @@
   // ---------------------------------------------------------------------------
   function coincide(e, a) {
     return (
+      !!a &&
       e.key.toLowerCase() === a.key &&
       !!e.altKey === !!a.alt &&
       !!e.ctrlKey === !!a.ctrl &&
@@ -3686,6 +4155,38 @@
     #almah-visor iframe { flex: 1; border: 0; width: 100%; }
     #almah-dialogo .almah-detalle { margin: 0 0 4px; padding-left: 20px; font-size: 13px; color: #333; max-height: 30vh; overflow-y: auto; }
     #almah-dialogo .almah-cancelar { justify-content: center; background: #f1f3f4; border-color: #9aa0a6; color: #333; }
+    .almah-resaltar { outline: 3px solid #e37400 !important; outline-offset: 2px; }
+    #almah-proc { position: fixed; inset: 0; z-index: 100001; background: rgba(0,0,0,.35);
+      display: flex; align-items: center; justify-content: center; }
+    #almah-proc .almah-proc-caja { background: #fff; border-radius: 8px; padding: 16px; width: min(560px, 94vw);
+      max-height: 90vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
+      font: 14px/1.4 system-ui, sans-serif; color: #333; box-shadow: 0 8px 32px rgba(0,0,0,.3); }
+    #almah-proc h3 { margin: 0 0 4px; font-size: 16px; color: #00554e; }
+    #almah-proc label { font-weight: 600; margin-top: 6px; }
+    #almah-proc .almah-proc-opciones, #almah-proc .almah-proc-botones { display: flex; flex-wrap: wrap; gap: 6px; }
+    #almah-proc .almah-proc-lista { display: flex; flex-direction: column; gap: 4px; max-height: 26vh; overflow-y: auto; }
+    #almah-proc .almah-proc-lista .almah-btn { text-align: left; font-size: 13px; }
+    #almah-proc .almah-btn.almah-activo { background: #007067; color: #fff; }
+    #almah-proc .almah-proc-buscar, #almah-proc textarea, #almah-proc select { font: 14px system-ui, sans-serif;
+      padding: 6px 8px; border: 1px solid #9aa0a6; border-radius: 4px; width: 100%; box-sizing: border-box; }
+    #almah-proc .almah-proc-elegido { font-size: 13px; color: #b3261e; }
+    #almah-proc .almah-proc-elegido.almah-ok { color: #00554e; font-weight: 600; }
+    #almah-proc .almah-proc-aviso { color: #b3261e; font-weight: 600; min-height: 1em; }
+    #almah-proc .almah-proc-botones .almah-btn { padding: 8px 12px; font-size: 14px; }
+    #almah-proc .almah-proc-aceptar { background: #007067; color: #fff; }
+    #almah-proc .almah-cancelar { background: #f1f3f4; border-color: #9aa0a6; color: #333; }
+    #almah-proc small { color: #5f6368; }
+    #almah-guardar-sol { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 100001;
+      width: min(460px, 92vw); background: #fff; border: 2px solid #e37400; border-radius: 10px; padding: 16px;
+      display: flex; flex-direction: column; gap: 8px; font: 14px/1.4 system-ui, sans-serif; color: #333;
+      box-shadow: 0 8px 32px rgba(0,0,0,.35); }
+    #almah-guardar-sol h3 { margin: 0; font-size: 16px; color: #00554e; }
+    #almah-guardar-sol ul { margin: 0; padding-left: 20px; font-size: 13px; }
+    #almah-guardar-sol .almah-guardar-grande { font: 700 20px system-ui, sans-serif; padding: 14px; background: #e37400;
+      border-color: #e37400; color: #fff; justify-content: center; }
+    #almah-guardar-sol .almah-guardar-grande:disabled { opacity: .7; cursor: wait; }
+    #almah-guardar-sol .almah-cancelar { justify-content: center; background: #f1f3f4; border-color: #9aa0a6; color: #333; }
+    #almah-guardar-sol small { color: #5f6368; }
   `;
   const style = document.createElement('style');
   style.id = 'almah-style';
