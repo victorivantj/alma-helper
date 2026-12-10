@@ -2502,9 +2502,7 @@
     if (bed) {
       const nombre = bed.querySelector(SEL.bedNombre)?.textContent.trim();
       const cama = bed.querySelector('[id$="-header-title"]')?.textContent.trim();
-      let ids = (await datosCamasMapa()).get(cama);
-      if (ids?.nombre !== nombre) ids = (await datosCamasMapa({ forzar: true })).get(cama); // cambió el paciente
-      if (!ids || ids.nombre !== nombre) throw new Error('los datos del mapa no coinciden con la cama; recarga el mapa');
+      const ids = await idsDeCama(bed);
       campos = [['EpisodeID', ids.episodeId], ['PatientID', ids.id], ['mradm', ids.mradm]];
       titulo = `${cama} \u00b7 ${nombre}`;
       icOrigen = { cama, nombre };
@@ -2697,6 +2695,16 @@
     return promesa;
   }
 
+  // Números internos del paciente de una cama del mapa, comprobando que sigue siendo el mismo
+  async function idsDeCama(bed) {
+    const nombre = bed.querySelector(SEL.bedNombre)?.textContent.trim();
+    const cama = bed.querySelector('[id$="-header-title"]')?.textContent.trim();
+    let ids = (await datosCamasMapa()).get(cama);
+    if (ids?.nombre !== nombre) ids = (await datosCamasMapa({ forzar: true })).get(cama); // cambió el paciente
+    if (!ids || ids.nombre !== nombre) throw new Error('los datos del mapa no coinciden con la cama; recarga el mapa');
+    return ids;
+  }
+
   // Tomas (más nueva primero): [{ t: Date, v: { FC: '82', PA: '120/70', … } }]
   // Se usa ObsDataWithLatest: igual a ObsData pero con la toma más reciente al inicio (ObsData
   // puede no incluirla aún; p. ej. termina a las 19:00 cuando ya hay un registro de las 20:48).
@@ -2814,9 +2822,7 @@
     const cama = bed.querySelector('[id$="-header-title"]')?.textContent.trim();
     if (!nombre || !cama) return;
     try {
-      let ids = (await datosCamasMapa()).get(cama);
-      if (ids?.nombre !== nombre) ids = (await datosCamasMapa({ forzar: true })).get(cama); // cambió el paciente
-      if (!ids || ids.nombre !== nombre) throw new Error('los datos del mapa no coinciden con la cama; recarga el mapa');
+      const ids = await idsDeCama(bed);
       await cargarSignos(nombre, [['EpisodeID', ids.episodeId], ['PatientID', ids.id], ['mradm', ids.mradm]], { forzar });
     } catch (e) {
       toast(`Signos vitales (${cama}): ${e.message}`, true);
