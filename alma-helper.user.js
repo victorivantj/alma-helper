@@ -876,11 +876,16 @@
   const grupoSeguridad = () =>
     document.querySelector(SEL.grupoSeguridad)?.textContent.trim() || datosUsuario().groupDesc || '';
   // 'medico' | 'enfermeria' | 'otro' | 'desconocido' (sin grupo: solo funciones comunes)
+  // Se calcula una vez por tarea (una vuelta de decorarTodo lo pregunta muchas veces) y se
+  // olvida al terminar la tarea, así que nunca queda un perfil viejo.
+  let perfilEnTarea = null;
   function perfilActual() {
+    if (perfilEnTarea) return perfilEnTarea;
     const grupo = grupoSeguridad();
-    if (!grupo) return 'desconocido';
-    if (CONFIG.perfilMedico.test(grupo)) return 'medico';
-    return CONFIG.perfilEnfermeria.test(grupo) ? 'enfermeria' : 'otro';
+    perfilEnTarea = !grupo ? 'desconocido' : CONFIG.perfilMedico.test(grupo) ? 'medico'
+      : CONFIG.perfilEnfermeria.test(grupo) ? 'enfermeria' : 'otro';
+    queueMicrotask(() => { perfilEnTarea = null; });
+    return perfilEnTarea;
   }
   const esMedico = () => perfilActual() === 'medico';
   const esEnfermeria = () => perfilActual() === 'enfermeria';
