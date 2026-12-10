@@ -834,9 +834,11 @@
   // para todos los pacientes pero cambian al iniciar sesión. Se aprenden al pasar por las
   // pantallas (sin peticiones extra): llaves solo en memoria; rutas en sessionStorage.
   // Solo se anota un par que se mantiene ≥ 1,5 s seguidos (no durante el cambio de pantalla).
-  // Tras saltar se valida el paciente (nombre del encabezado) y la pestaña; si falla, se
-  // olvida lo aprendido y se usa el camino normal.
-  const llavesPaciente = new Map(); // nombre del paciente → TUID de sus pestañas del RCE
+  // El paciente se identifica por su N° de episodio, no por el nombre (puede haber
+  // homónimos): en la ficha es el del encabezado; en el mapa viene en los datos del mapa.
+  // Tras saltar se valida el paciente (N° de episodio del encabezado) y la pestaña; si
+  // falla, se olvida lo aprendido y se usa el camino normal.
+  const llavesPaciente = new Map(); // N° de episodio → TUID de sus pestañas del RCE
   if (medicion.activa) window.almahLlaves = llavesPaciente; // depuración
   let rutasRCE = {};
   try { rutasRCE = JSON.parse(sessionStorage.getItem('almah-rutas-rce') || '{}'); } catch (e) { /* sin storage */ }
@@ -876,11 +878,11 @@
     const tuid = location.hash.match(/[?&]TUID=(\d+)/)?.[1]; // el primero (el segundo es TUID=0)
     if (!m || !tuid || tuid === '0') return;
     const [, libro, pestana] = m;
-    const nombre = document.querySelector(SEL.bannerNombre)?.textContent.trim();
+    const episodio = episodioActual();
     const ruta = `${libro}/${pestana}`;
     let falta = false;
-    if (nombre && llavesPaciente.get(nombre) !== tuid) {
-      if (confirmado(`llave|${nombre}`, tuid)) llavesPaciente.set(nombre, tuid); else falta = true;
+    if (episodio && llavesPaciente.get(episodio) !== tuid) {
+      if (confirmado(`llave|${episodio}`, tuid)) llavesPaciente.set(episodio, tuid); else falta = true;
     }
     pestanasAbiertas().forEach((tab) => {
       if (rutasRCE[tab] === ruta) return;
@@ -895,31 +897,34 @@
     }
   }
 
-  // Paciente de la acción: el de la cama (botón del mapa) o el del encabezado (ficha)
-  const nombreParaAccion = (actionBtn) => {
+  // N° de episodio del paciente de la acción: el de la cama (botón del mapa; sale de los
+  // datos del mapa, que se piden si no están en memoria) o el del encabezado (ficha)
+  async function episodioParaAccion(actionBtn) {
     const bed = actionBtn?.closest?.(SEL.bed);
-    return (bed ? bed.querySelector(SEL.bedNombre) : document.querySelector(SEL.bannerNombre))?.textContent.trim();
-  };
+    if (!bed) return episodioActual();
+    return (await idsDeCama(bed).catch(() => null))?.episodio || null;
+  }
 
   // true si llegó a `tab` del paciente correcto; false si no se conoce el camino (usar el
   // normal). Si el salto falla, vuelve a la pantalla de origen y lanza un error.
   async function saltarAPestanaRCE(tab, actionBtn) {
-    const nombre = nombreParaAccion(actionBtn);
-    const tuid = nombre && llavesPaciente.get(nombre);
     const ruta = rutasRCE[normalizar(tab)];
-    if (!tuid || !ruta) return false;
+    if (!ruta || !llavesPaciente.size) return false; // nada aprendido: ni se consulta el mapa
+    const episodio = await episodioParaAccion(actionBtn);
+    const tuid = episodio && llavesPaciente.get(episodio);
+    if (!tuid) return false;
     const antes = location.hash;
     location.hash = `#/Chart/${ruta}?TUID=${tuid}&TUID=0&Dialog=2`;
     // 'ok' = pestaña y paciente correctos; 'otro' = cargó con otro paciente (se corrige al tiro)
     const r = await waitFor(() => {
       if (location.hash === antes || !pestanasAbiertas().includes(normalizar(tab))) return null;
-      const enBanner = document.querySelector(SEL.bannerNombre)?.textContent.trim();
-      return enBanner === nombre ? 'ok' : enBanner && confirmado(`otro|${tab}`, enBanner) ? 'otro' : null;
+      const enBanner = episodioActual();
+      return enBanner === episodio ? 'ok' : enBanner && confirmado(`otro|${tab}`, enBanner) ? 'otro' : null;
     }, { timeout: 12000 });
     if (r === 'ok') return true;
     // Falló (otro paciente o no cargó): se olvida lo aprendido y se vuelve a la pantalla de
     // origen. Nunca se sigue desde aquí: podría ser la ficha de otro paciente.
-    llavesPaciente.delete(nombre);
+    llavesPaciente.delete(episodio);
     delete rutasRCE[normalizar(tab)];
     guardarRutas();
     location.hash = antes;
@@ -2667,7 +2672,8 @@
     return r.json();
   }
 
-  // Números internos de las camas del mapa ("Cama 198" → { id, episodeId, mradm, nombre }).
+  // Números internos de las camas del mapa ("Cama 198" → { id, episodeId, mradm, nombre,
+  // episodio }).
   // Se reutilizan mapaMin minutos; al usarlos se compara el nombre con el de la tarjeta (si
   // cambió el paciente de la cama, se vuelven a pedir). La respuesta pesa ~35–135 KB.
   let camasMapa = { contexto: null, t: 0, porCama: new Map(), pidiendo: null };
@@ -2686,6 +2692,8 @@
         (j.beds || []).forEach((b) => b.patient && porCama.set(String(b.description).trim(), {
           id: b.patient.id, episodeId: b.patient.episodeId, mradm: b.patient.mradm,
           nombre: textoHtml(b.patient.dataHeaders?.[0]?.value),
+          // N° de episodio: el mismo que muestra el encabezado de la ficha
+          episodio: textoHtml(b.patient.actionMenuDataItems?.find((i) => i.name === 'FloorplanData.AdmNoFull')?.value),
         }));
         camasMapa = { contexto: ctx, t: Date.now(), porCama, pidiendo: null };
         return porCama;
