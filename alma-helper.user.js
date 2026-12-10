@@ -378,13 +378,15 @@
       { titulo: 'Coronariografía', icono: '🫀', tecla: 'c', formulario: 'pabellon',
         area: { buscar: 'hemodinamia', nombre: 'SALA DE PROCEDIMIENTOS DE HEMODINAMIA Y ELECTROFISIOLOGIA' },
         prioridades: ['Mediata', 'Inmediata'], prioridad: 'Mediata',
-        // Hemodinamistas, en el orden de ALMA; el primero queda por defecto. ALMA lista a cada
-        // uno una vez por especialidad: se elige la fila de `especialidad`.
+        // Hemodinamistas, en el orden de ALMA; el primero queda por defecto. Solo apellidos
+        // (el script es público): se busca por ellos y se elige la fila cuyo nombre los
+        // contiene como palabras completas. ALMA lista a cada uno una vez por especialidad:
+        // se elige la fila de `especialidadCirujano`.
         cirujanos: [
-          { nombre: 'MARIN TORCAT', buscar: 'MARIN TORCAT', corto: 'Dr. Marín' },
-          { nombre: 'FLEMING MEZA', buscar: 'FLEMING MEZA', corto: 'Dr. Fleming' },
-          { nombre: 'DORON ROTHLEDER', buscar: 'DORON ROTHLEDER', corto: 'Dr. Doron' },
-          { nombre: 'LARA BOADA', buscar: 'LARA BOADA', corto: 'Dr. Lara' },
+          { apellidos: 'MARIN TORCAT', corto: 'Dr. Marín' },
+          { apellidos: 'FLEMING MEZA', corto: 'Dr. Fleming' },
+          { apellidos: 'DORON ROTHLEDER', corto: 'Dr. Doron' },
+          { apellidos: 'LARA BOADA', corto: 'Dr. Lara' },
         ],
         especialidadCirujano: 'Cardiologia',
         procedimiento: { buscar: '1701019', codigo: '1701019' }, // cinecoronariografía derecha y/o izquierda
@@ -2502,7 +2504,9 @@
     }
     if (!fila) throw new Error(`no encontré "${nombre}" en el buscador de ALMA`);
     fila.click();
-    if (!(await waitFor(() => inp.value.trim(), { timeout: 5000 })))
+    // ALMA toma la fila cuando cierra su lista y deja el valor en el campo (el texto que se
+    // escribió para buscar no basta: también queda si el clic no se tomó)
+    if (!(await waitFor(() => !isVisible(fila) && inp.value.trim(), { timeout: 5000 })))
       throw new Error(`ALMA no aceptó "${nombre}"`);
     await sleep(700);
   }
@@ -2516,7 +2520,7 @@
     inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
   }
 
-  const ESTADO_TERMINADO = /egreso|anulad|cancelad|rechazad|cerrad/;
+  const ESTADO_TERMINADO = /egres|anulad|cancelad|rechazad|cerrad/; // egreso, egresado/a…
 
   // ••• → Solicitudes Clínicas → Sol. Proc. Amb → (aviso si ya hay una) → Nuevo
   async function abrirSolProcAmb(actionBtn, proc) {
@@ -2563,8 +2567,10 @@
     const esp = normalizar(proc.especialidadCirujano || '');
     const actual = normalizar(document.getElementById(id)?.value || '');
     const espActual = normalizar(document.getElementById(SEL.pabellonCampo('RBOPOperDepartmentDR'))?.value || '');
-    if (actual === normalizar(cirujano.nombre) && (!esp || espActual === esp)) return;
-    await elegirEnBuscador(id, cirujano.buscar, (c) => c[0] === normalizar(cirujano.nombre), cirujano.nombre,
+    // El nombre completo contiene los apellidos como palabras completas
+    const esEl = (texto) => ` ${texto.replace(/\s+/g, ' ')} `.includes(` ${normalizar(cirujano.apellidos)} `);
+    if (esEl(actual) && (!esp || espActual === esp)) return;
+    await elegirEnBuscador(id, cirujano.apellidos, (c) => esEl(c[0] || ''), `${cirujano.corto} (hemodinamista)`,
       esp ? (c) => c.includes(esp) : null);
   }
 
@@ -2710,9 +2716,11 @@
       const fin = Date.now() + 15000;
       while (Date.now() < fin && document.querySelector(form.guardar)) await pausa(300);
       cerrar();
+      // Sigue en el formulario: puede que ALMA pida contraseña o confirmación, o que falte
+      // algo. No se sabe si guardó: que no se vuelva a guardar sin revisar (duplicado).
       if (document.querySelector(form.guardar))
-        toast(`${proc.titulo}: ALMA no salió del formulario. Revisa sus mensajes y guarda desde ahí.`, true, 10000);
-      else toast(`${proc.titulo}: solicitud guardada.`, false, 6000);
+        toast(`${proc.titulo}: ALMA sigue en el formulario. Si pide contraseña o confirmación, complétala ahí; si muestra un error, corrígelo. Antes de volver a guardar, revisa que la solicitud no haya quedado ya guardada.`, false, 15000);
+      else toast(`${proc.titulo}: ALMA salió del formulario. Revisa que la solicitud aparezca en la lista.`, false, 8000);
     });
     grande.className = 'almah-btn almah-guardar-grande';
     const revisar = mkBtn('Ocultar para revisar el formulario', 'Cierra esta tarjeta (Esc); el Guardar de ALMA queda resaltado', cerrar);
@@ -2764,7 +2772,7 @@
       let selCirujano = null;
       if (proc.cirujanos) {
         selCirujano = el('select', { className: 'almah-select' });
-        proc.cirujanos.forEach((c, i) => selCirujano.append(new Option(`${c.corto} (${c.nombre})`, String(i))));
+        proc.cirujanos.forEach((c, i) => selCirujano.append(new Option(c.corto, String(i))));
         caja.append(el('label', { textContent: 'Hemodinamista' }), selCirujano);
       }
 
@@ -2798,19 +2806,38 @@
         const pos = buscador.selectionStart;
         resultados.textContent = 'Buscando…';
         // El buscador de ALMA solo busca mientras su campo tiene el foco: se le deja hasta
-        // que llegan las filas y después vuelve a esta ventana
-        inp.focus();
-        inp.value = q;
-        inp.dispatchEvent(new Event('input', { bubbles: true }));
-        const fin = Date.now() + 6000;
+        // que llegan las filas y después vuelve a esta ventana. Si mientras tanto sigues
+        // escribiendo, la tecla vuelve a esta ventana y la búsqueda parte de nuevo.
+        const redirigir = (ev) => {
+          if (ev.target !== inp || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+          if (ev.key.length !== 1 && ev.key !== 'Backspace' && ev.key !== 'Delete') return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          consulta++; // esta búsqueda queda obsoleta
+          document.removeEventListener('keydown', redirigir, true);
+          buscador.focus();
+          if (ev.key.length === 1) buscador.setRangeText(ev.key, pos, pos, 'end');
+          else if (ev.key === 'Backspace' && pos > 0) buscador.setRangeText('', pos - 1, pos, 'end');
+          else if (ev.key === 'Delete') buscador.setRangeText('', pos, pos + 1, 'end');
+          buscador.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        document.addEventListener('keydown', redirigir, true);
         let filas = [];
-        while (Date.now() < fin) {
+        try {
+          inp.focus();
+          inp.value = q;
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+          const fin = Date.now() + 6000;
+          while (Date.now() < fin) {
+            await pausa(300);
+            if (yo !== consulta || !fondo.isConnected) return;
+            filas = filasBuscador(idDiag);
+            if (filas.length && filas.map((f) => f.celdas.join('|')).join('/') !== antes) break;
+          }
           await pausa(300);
-          if (yo !== consulta || !fondo.isConnected) return;
-          filas = filasBuscador(idDiag);
-          if (filas.length && filas.map((f) => f.celdas.join('|')).join('/') !== antes) break;
+        } finally {
+          document.removeEventListener('keydown', redirigir, true);
         }
-        await pausa(300);
         if (yo !== consulta || !fondo.isConnected) return;
         buscador.focus();
         buscador.setSelectionRange(pos, pos);
