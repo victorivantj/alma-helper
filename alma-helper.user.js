@@ -1591,7 +1591,10 @@
     return filasEntradas()
       .map((row) => {
         const texto = textoEntrada(row);
-        if (!texto.toUpperCase().includes(yo)) return null;
+        // "17:52 AUTOR (cargo) - tipo": el autor completo debe ser el usuario (que el texto
+        // contenga su nombre no basta: también calza con un colega cuyo nombre lo incluye)
+        const autor = texto.match(/^(?:\d{2}:\d{2}|\d{2}\/\d{2}\/\d{4})\s+(.*?)\s*\(/)?.[1];
+        if (autor?.toUpperCase() !== yo) return null;
         const tipo = texto.includes(') -') ? texto.split(') -').pop().trim() : '';
         const hora = texto.match(/^(\d{2}:\d{2})\b/)?.[1];
         if (hora) return { row, id: row.id, texto, dia: 'hoy', etiqueta: hora, tipo };
