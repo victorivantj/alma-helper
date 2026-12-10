@@ -18,6 +18,14 @@
 
   const VERSION = '0.21.2';
   const PAGINA_WEB = 'https://victorivantj.github.io/alma-helper/';
+  // Aviso de novedades al entrar a ALMA. Se muestra solo si `version` es la instalada
+  // (al subir la versión, cambiar o borrar el aviso) y al perfil indicado (sin perfil:
+  // todos). Reglas en mostrarNovedades(). `html`: texto propio, no datos de ALMA.
+  const NOVEDADES = {
+    version: '0.21.2',
+    perfil: 'medico',
+    html: 'Ahora puedes solicitar <b>ecocardiograma</b> y <b>coronariografía</b> con el botón <b>🫀 Procedim.</b> de cada cama o desde el panel ⚡. El script llena el formulario de ALMA; tú eliges el diagnóstico, escribes los fundamentos y guardas.',
+  };
 
   // ---------------------------------------------------------------------------
   // Configuración
@@ -2991,6 +2999,42 @@
     document.getElementById('almah-panel')?.remove();
     document.querySelectorAll('.almah-bedbar, .almah-examenes').forEach((e) => e.remove());
     crearPanel();
+    mostrarNovedades(perfil);
+  }
+
+  // Aviso de novedades (computadores compartidos): aparece la primera vez que la versión
+  // se usa en este navegador; «Entendido» lo oculta 12 h y después aparece una vez más.
+  // Si nadie lo cierra, deja de aparecer a las 24 h; la segunda vez, solo hasta 3 días
+  // después de la primera. En localStorage solo versión, horas y n° de cierres.
+  function mostrarNovedades(perfil) {
+    const n = NOVEDADES;
+    if (!n || n.version !== VERSION || !activo || document.getElementById('almah-novedades')) return;
+    if (n.perfil && ![].concat(n.perfil).includes(perfil)) return;
+    const HORA = 3600000;
+    const ahora = Date.now();
+    let e;
+    try {
+      e = JSON.parse(localStorage.getItem('almah-novedades') || 'null');
+      if (!e || e.version !== n.version) {
+        e = { version: n.version, primera: ahora, cierres: 0 };
+        localStorage.setItem('almah-novedades', JSON.stringify(e));
+      }
+    } catch (err) { return; } // sin storage: no se muestra (no se podría cerrar)
+    const visible = e.cierres === 0
+      ? ahora - e.primera < 24 * HORA
+      : e.cierres === 1 && ahora - e.ultimoCierre >= 12 * HORA && ahora - e.primera < 72 * HORA;
+    if (!visible) return;
+    const aviso = document.createElement('div');
+    aviso.id = 'almah-novedades';
+    aviso.innerHTML = `<b class="almah-novedades-titulo">🆕 Novedades del Asistente ALMA (v${VERSION})</b><p>${n.html}</p>`;
+    const ok = mkBtn('Entendido', 'Ocultar este aviso', () => {
+      e.cierres += 1;
+      e.ultimoCierre = Date.now();
+      try { localStorage.setItem('almah-novedades', JSON.stringify(e)); } catch (err) { /* sin storage */ }
+      aviso.remove();
+    });
+    aviso.appendChild(ok);
+    document.body.appendChild(aviso);
   }
 
   // ---------------------------------------------------------------------------
@@ -3732,6 +3776,7 @@
     if (sv) sv.hidden = true;
     cerrarVentanaIC();
     document.getElementById('almah-guardar-sol')?.remove();
+    document.getElementById('almah-novedades')?.remove();
   }
 
   function setActivo(valor) {
@@ -4131,6 +4176,13 @@
       font: 13px system-ui, sans-serif; opacity: 0; transition: opacity .2s; pointer-events: none; }
     #almah-toast.almah-show { opacity: 1; }
     #almah-toast.almah-error { background: #b3261e; }
+    #almah-novedades { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); z-index: 100000;
+      width: min(440px, 92vw); background: #fff; border: 2px solid #007067; border-radius: 8px; padding: 12px 14px;
+      font: 14px/1.45 system-ui, sans-serif; color: #333; box-shadow: 0 6px 24px rgba(0,0,0,.25);
+      display: flex; flex-direction: column; gap: 6px; }
+    #almah-novedades .almah-novedades-titulo { color: #00554e; font-size: 15px; }
+    #almah-novedades p { margin: 0; }
+    #almah-novedades .almah-btn { align-self: flex-end; font-size: 13px; padding: 4px 14px; }
     html:not(.almah-sin-filtro-meds) tr[data-almah-med="vigente"] { background: #e6f4ea !important; box-shadow: inset 4px 0 #1e8e3e; }
     html:not(.almah-sin-filtro-meds) tr[data-almah-med="renovar"] { background: #fff4e0 !important; box-shadow: inset 4px 0 #e37400; }
     html:not(.almah-sin-filtro-meds) tr[data-almah-med="terminado"] { opacity: .5; box-shadow: inset 4px 0 #9aa0a6; }
