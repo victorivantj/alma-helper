@@ -3664,7 +3664,18 @@
   console.info(`[ALMA Helper] v${VERSION} cargado`);
   aplicarPerfil();
   if (activo) decorarTodo();
+  // Mientras ALMA dibuja (p. ej. una tabla larga) cambia la página muchas veces seguidas:
+  // la primera vuelta corre en el siguiente cuadro y las demás, a lo más una cada
+  // ESPERA_ENTRE_VUELTAS ms, siempre con una última vuelta al terminar los cambios.
+  const ESPERA_ENTRE_VUELTAS = 150;
   let pending = false;
+  let ultimaVuelta = 0;
+  const vuelta = () => {
+    pending = false;
+    ultimaVuelta = performance.now();
+    aplicarPerfil();
+    if (activo) decorarTodo();
+  };
   // ¿El cambio es solo del propio script (botones, avisos, insignias)? Entonces se ignora.
   // También todo lo que ocurre dentro de sus ventanas y cajas (al redibujarlas agregan
   // elementos sin "almah" en el nombre); quien carga datos en ellas llama a redibujar().
@@ -3682,10 +3693,8 @@
     if (cambios.every(cambioPropio)) return;
     if (pending) return;
     pending = true;
-    requestAnimationFrame(() => {
-      pending = false;
-      aplicarPerfil();
-      if (activo) decorarTodo();
-    });
+    const falta = ESPERA_ENTRE_VUELTAS - (performance.now() - ultimaVuelta);
+    if (falta > 0) setTimeout(() => requestAnimationFrame(vuelta), falta);
+    else requestAnimationFrame(vuelta);
   }).observe(document.body, { childList: true, subtree: true });
 })();
