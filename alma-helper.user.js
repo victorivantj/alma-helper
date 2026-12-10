@@ -3665,10 +3665,21 @@
   aplicarPerfil();
   if (activo) decorarTodo();
   let pending = false;
-  // ¿El cambio es solo del propio script (botones, avisos, insignias)? Entonces se ignora
+  // ¿El cambio es solo del propio script (botones, avisos, insignias)? Entonces se ignora.
+  // También todo lo que ocurre dentro de sus ventanas y cajas (al redibujarlas agregan
+  // elementos sin "almah" en el nombre); quien carga datos en ellas llama a redibujar().
+  // No se usa la clase "almah-" de cualquier ancestro: el script también la pone en <html>
+  // y en filas de ALMA (almah-oculto), cuyos cambios sí hay que mirar.
   const esPropio = (n) => n.nodeType !== 1 || /almah/.test(`${n.id} ${n.className}`);
+  const DENTRO_PROPIO = '[id^="almah-"], .almah-sv, .almah-bedbar, .almah-examenes, .almah-prog-fila';
+  const cambioPropio = (c) => {
+    if (c.target.nodeType === 1 && c.target.closest(DENTRO_PROPIO)) return true;
+    for (const n of c.addedNodes) if (!esPropio(n)) return false;
+    for (const n of c.removedNodes) if (!esPropio(n)) return false;
+    return true;
+  };
   new MutationObserver((cambios) => {
-    if (cambios.every((c) => [...c.addedNodes, ...c.removedNodes].every(esPropio))) return;
+    if (cambios.every(cambioPropio)) return;
     if (pending) return;
     pending = true;
     requestAnimationFrame(() => {
