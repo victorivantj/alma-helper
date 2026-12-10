@@ -2134,7 +2134,7 @@
     };
     const redibujar = () => document.querySelectorAll('[data-almah-modo]').forEach((b) =>
       modosProgramados.find((o) => o.clave === b.dataset.almahModo)?.actualizar(b));
-    Object.assign(m, { clave, actualizar });
+    Object.assign(m, { clave, etiqueta, actualizar });
     m.activar = async () => {
       for (const o of modosProgramados) if (o !== m && o.activo) await o.desactivar({ restaurar: false, aviso: false });
       Object.assign(m, { activo: true, episodio: episodioActual() });
@@ -2201,6 +2201,18 @@
   const modoCuidados = crearModoProgramado({
     clave: 'almah-8am-enf', etiqueta: '⏰ Inicio 8 AM', titulo: 'Los cuidados', calcular: horaIndicacionesDelTurno,
   });
+  // Al apagar el script con el interruptor: ningún modo queda activo sin un botón que lo
+  // muestre. Si la cabecera en pantalla es la del paciente del modo, vuelve a la fecha y
+  // hora actuales (y se avisa); la de otra pantalla no se toca.
+  function apagarModosProgramados() {
+    modosProgramados.filter((m) => m.activo).forEach((m) => {
+      const restaurar = !!document.querySelector(SEL.inicioFecha) && episodioActual() === m.episodio;
+      m.desactivar({ restaurar, aviso: false }).then(() => toast(restaurar
+        ? `Asistente ALMA desactivado. ${m.etiqueta} se apagó y la cabecera volvió a la fecha y hora actuales`
+        : `Asistente ALMA desactivado. ${m.etiqueta} se apagó; revisa la fecha de la cabecera de Indicaciones`, false, 7000));
+    });
+  }
+
   // Si quedaron los dos activos (versión anterior), se deja solo la receta
   if (modoExamenes.activo && modoIndicaciones.activo) modoExamenes.desactivar({ restaurar: false, aviso: false });
 
@@ -3155,9 +3167,12 @@
     panel?.classList.toggle('almah-off', !valor);
     const chk = panel?.querySelector('.almah-interruptor input');
     if (chk) chk.checked = valor;
-    if (valor) decorarTodo();
-    else limpiarTodo();
     toast(valor ? 'Asistente ALMA activado' : 'Asistente ALMA desactivado (ALMA queda como sin el script)');
+    if (valor) decorarTodo();
+    else {
+      apagarModosProgramados(); // antes de quitar los botones; su aviso reemplaza al de arriba
+      limpiarTodo();
+    }
   }
 
   // ---------------------------------------------------------------------------
