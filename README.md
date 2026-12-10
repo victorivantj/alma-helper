@@ -12,6 +12,7 @@ para el trabajo clínico diario. Funciona con **Tampermonkey** o **Violentmonkey
 ## Instalación
 
 **Página de instalación: https://victorivantj.github.io/alma-helper/**
+(dirección corta: **https://asistentealma.vtj.cl**)
 
 1. Instala [Tampermonkey](https://www.tampermonkey.net/) o [Violentmonkey](https://violentmonkey.github.io/).
    - En Chrome: `chrome://extensions` → Tampermonkey → *Detalles* → activa
