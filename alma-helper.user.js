@@ -351,10 +351,21 @@
         // Aviso si ya hay una solicitud de esta especialidad que no esté egresada
         yaSolicitado: 'ecocardiograf',
         fundamentosObligatorio: true,
-        // Lista provisoria: por definir con el usuario
+        // Definida con el usuario (2026-12-10); códigos comprobados en el CIE-10 de ALMA
         diagnosticos: [
-          { codigo: 'I50.9', nombre: 'Insuficiencia cardíaca, no especificada' },
-          { codigo: 'I21.9', nombre: 'Infarto agudo del miocardio, sin otra especificación' },
+          { codigo: 'I50.9', nombre: 'Insuficiencia cardíaca' },
+          { codigo: 'I21.3', nombre: 'IAM transmural' },
+          { codigo: 'I21.4', nombre: 'IAM subendocárdico (IAM sin SDST)' },
+          { codigo: 'I21.9', nombre: 'IAM, sin otra especificación' },
+          { codigo: 'I35.0', nombre: 'Estenosis aórtica' },
+          { codigo: 'I34.0', nombre: 'Insuficiencia mitral' },
+          { codigo: 'I42.0', nombre: 'Miocardiopatía dilatada' },
+          { codigo: 'I48.9', nombre: 'Fibrilación auricular' },
+          { codigo: 'I26.9', nombre: 'Embolia pulmonar' },
+          { codigo: 'I33.0', nombre: 'Endocarditis infecciosa' },
+          { codigo: 'I31.3', nombre: 'Derrame pericárdico' },
+          { codigo: 'R57.0', nombre: 'Shock cardiogénico' },
+          { codigo: 'I63.9', nombre: 'Infarto cerebral (fuente embólica)' },
         ] },
       { titulo: 'Coronariografía', icono: '🫀', tecla: 'c', formulario: 'pabellon',
         area: { buscar: 'hemodinamia', nombre: 'SALA DE PROCEDIMIENTOS DE HEMODINAMIA Y ELECTROFISIOLOGIA' },
@@ -372,10 +383,21 @@
         tiempoMin: '45',
         sitio: { buscar: 'coraz', nombre: 'Corazón' },
         fundamentosObligatorio: false,
-        // Lista provisoria: por definir con el usuario
+        // Definida con el usuario (2026-12-10); códigos comprobados en el CIE-10 de ALMA
         diagnosticos: [
-          { codigo: 'I21.9', nombre: 'Infarto agudo del miocardio, sin otra especificación' },
+          { codigo: 'I21.0', nombre: 'IAM transmural de pared anterior' },
+          { codigo: 'I21.1', nombre: 'IAM transmural de pared inferior' },
+          { codigo: 'I21.3', nombre: 'IAM transmural' },
+          { codigo: 'I21.4', nombre: 'IAM subendocárdico (IAM sin SDST)' },
+          { codigo: 'I21.9', nombre: 'IAM, sin otra especificación' },
           { codigo: 'I20.0', nombre: 'Angina inestable' },
+          { codigo: 'I20.9', nombre: 'Angina de pecho' },
+          { codigo: 'I25.1', nombre: 'Enfermedad cardíaca aterosclerótica' },
+          { codigo: 'I25.5', nombre: 'Miocardiopatía isquémica' },
+          { codigo: 'I50.9', nombre: 'Insuficiencia cardíaca (estudio etiológico)' },
+          { codigo: 'I35.0', nombre: 'Estenosis aórtica (estudio prequirúrgico)' },
+          { codigo: 'I46.0', nombre: 'Paro cardíaco con resucitación exitosa' },
+          { codigo: 'I47.2', nombre: 'Taquicardia ventricular' },
         ] },
     ],
     atajos: {
@@ -2745,7 +2767,7 @@
         b.addEventListener('click', () => marcar(d));
         return b;
       };
-      const frecuentes = el('div', { className: 'almah-proc-lista' }, ...proc.diagnosticos.map(botonDiag));
+      const frecuentes = el('div', { className: 'almah-proc-frecuentes' }, ...proc.diagnosticos.map(botonDiag));
       const buscador = el('input', { type: 'text', className: 'almah-proc-buscar', placeholder: 'Buscar en CIE-10: nombre con tildes o código (mín. 3 caracteres)…' });
       const resultados = el('div', { className: 'almah-proc-lista' });
       let espera = null;
@@ -4166,6 +4188,8 @@
     #almah-proc .almah-proc-opciones, #almah-proc .almah-proc-botones { display: flex; flex-wrap: wrap; gap: 6px; }
     #almah-proc .almah-proc-lista { display: flex; flex-direction: column; gap: 4px; max-height: 26vh; overflow-y: auto; }
     #almah-proc .almah-proc-lista .almah-btn { text-align: left; font-size: 13px; }
+    #almah-proc .almah-proc-frecuentes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+    #almah-proc .almah-proc-frecuentes .almah-btn { text-align: left; font-size: 12px; padding: 3px 6px; }
     #almah-proc .almah-btn.almah-activo { background: #007067; color: #fff; }
     #almah-proc .almah-proc-buscar, #almah-proc textarea, #almah-proc select { font: 14px system-ui, sans-serif;
       padding: 6px 8px; border: 1px solid #9aa0a6; border-radius: 4px; width: 100%; box-sizing: border-box; }
