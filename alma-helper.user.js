@@ -2158,10 +2158,12 @@
       toast(`${etiqueta} desactivado: cambiaste de paciente`);
       return true;
     };
-    // Al (re)abrir Indicaciones con el modo activo, la cabecera nueva se ajusta una vez
+    // Al (re)abrir Indicaciones con el modo activo, la cabecera nueva se ajusta una vez.
+    // Solo si el encabezado ya muestra al paciente del modo: mientras no lo muestre (o
+    // muestre a otro), la cabecera no se toca.
     m.aplicarSiHaceFalta = () => {
       const fd = document.querySelector(SEL.inicioFecha);
-      if (!m.activo || !fd || fd === m.campo) return;
+      if (!m.activo || !fd || fd === m.campo || episodioActual() !== m.episodio) return;
       m.campo = fd;
       fijarCabecera(calcular());
     };
@@ -2179,6 +2181,8 @@
     m.agregar = async (agregar) => {
       m.revisar();
       if (!m.activo) return agregar('');
+      if (episodioActual() !== m.episodio)
+        throw new Error(`${etiqueta} está activo, pero la pantalla aún no muestra el N° de episodio del paciente: no se agregó nada. Espera a que termine de cargar y repite`);
       const obj = calcular();
       await fijarCabecera(obj);
       return agregar(`programados para ${obj.fecha} ${obj.hora}`);
