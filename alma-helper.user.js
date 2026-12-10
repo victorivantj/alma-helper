@@ -446,7 +446,7 @@
   // ---------------------------------------------------------------------------
   // Flujo en curso (ver run): uno a la vez. Al cancelarse (se agotó el tiempo), sus esperas
   // (sleep, waitFor) lanzan FlujoCancelado y el flujo deja de actuar sobre la página.
-  let flujoActual = null; // { cancelado, pausar(), reanudar() }
+  let flujoActual = null; // { cancelado, pausar(), reanudar(), paciente }
   class FlujoCancelado extends Error {}
   const cortarSiCancelado = (f) => {
     if (f?.cancelado) throw new FlujoCancelado('la acción se canceló');
@@ -591,14 +591,53 @@
     }
   }
 
+  // Paciente con que parte un flujo: el de la cama (botón del mapa: cama y nombre, que se
+  // leen sin peticiones) o el de la ficha abierta (N° de episodio). null si no hay ninguno.
+  function pacienteDeAccion(actionBtn) {
+    const bed = actionBtn?.closest?.(SEL.bed);
+    if (bed) {
+      return {
+        cama: bed.querySelector('[id$="-header-title"]')?.textContent.trim(),
+        nombre: bed.querySelector(SEL.bedNombre)?.textContent.trim(),
+      };
+    }
+    const episodio = episodioActual();
+    return episodio ? { episodio } : null;
+  }
+
+  // Se llama justo antes de cada paso que escribe en ALMA (crear la entrada, pegar texto,
+  // pulsar un candado, agregar o guardar un ítem): el flujo sigue vigente y la pantalla
+  // muestra al mismo paciente con que partió. Si no, lanza un error y no se escribe nada.
+  function comprobarPaciente() {
+    const f = flujoActual;
+    if (!f) return;
+    cortarSiCancelado(f);
+    const p = f.paciente;
+    if (!p) return;
+    const episodio = episodioActual();
+    const nombre = document.querySelector(SEL.bannerNombre)?.textContent.trim();
+    if (!episodio && !nombre) return; // pantalla sin encabezado de paciente: no hay con qué comparar
+    if (p.episodio) {
+      if (episodio === p.episodio) return;
+    } else {
+      const cama = document.querySelector(SEL.bannerCama)?.textContent.trim();
+      if (nombre === p.nombre && (!cama || cama === p.cama)) {
+        if (episodio) p.episodio = episodio; // desde aquí se compara por N° de episodio
+        return;
+      }
+    }
+    throw new Error('la pantalla ya no muestra al mismo paciente: no se escribió nada. Vuelve a intentarlo');
+  }
+
   // Ejecuta un flujo, uno a la vez, con un tiempo máximo. El tiempo no corre mientras hay
   // un cuadro de elección abierto (preguntar lo pausa). Si se agota, el flujo se cancela:
   // sus esperas se cortan y el script sigue ocupado hasta que el flujo termina de verdad,
   // para que nunca haya dos actuando sobre la página.
-  async function run(name, fn) {
+  // `actionBtn`: botón ••• de la cama desde la que parte (mapa), para saber su paciente.
+  async function run(name, fn, actionBtn) {
     if (busy) return;
     busy = true;
-    const f = { cancelado: false };
+    const f = { cancelado: false, paciente: pacienteDeAccion(actionBtn) };
     flujoActual = f;
     let reloj;
     let restante = TIEMPO_MAXIMO;
@@ -1308,6 +1347,7 @@
         { timeout: 10000 }
       );
       if (!fila) throw new Error('no apareció el tipo de entrada "Evolución" en Nuevo');
+      comprobarPaciente();
       fila.querySelector(SEL.tipoEntradaNuevo).click();
     }
     const accion = await waitFor(
@@ -1372,6 +1412,7 @@
     for (let intento = 0; intento < 3; intento++) {
       const editor = editorNotasVisible();
       if (!editor) throw new Error('el editor de la nota no está visible');
+      comprobarPaciente();
       await new Promise((resolve) => editor.setData(html, { callback: resolve }));
       editor.fire('change');
       editor.updateElement();
@@ -1586,6 +1627,7 @@
     if (!resp) return;
     const elegidas = resp === 'todas' ? abiertas : abiertas.filter((e) => e.dia === resp);
     for (const e of elegidas) {
+      comprobarPaciente();
       document.getElementById(e.id)?.querySelector(SEL.entradaCandado)?.click();
       const cerrado = await waitFor(() => {
         const row = document.getElementById(e.id);
@@ -1935,6 +1977,7 @@
   async function programarCuidado(texto, op, dias = 1) {
     const row = pendientes().find((r) => textoPendiente(r) === texto);
     if (!row) throw new Error('el ítem ya no está en la lista');
+    comprobarPaciente();
     const celda = [...row.querySelectorAll('td')].find((td) => td.textContent.includes('\u2014')) || row;
     const blanco = [...celda.querySelectorAll('span, a, div')].find((e) => e.children.length === 0 && e.textContent.trim()) || celda;
     blanco.click();
@@ -1966,6 +2009,7 @@
     if (!(await waitFor(() => isVisible(document.querySelector(SEL.detalle('OECPRDesc'))) && !document.querySelector(SEL.dosisHora), { timeout: 15000 })))
       throw new Error('no volvió al detalle después del Modelo Dosificación');
     await sleep(800);
+    comprobarPaciente();
     document.querySelector(SEL.detalleGuardar)?.click();
     if (!(await waitFor(() => pendientes().length, { timeout: 15000 }))) throw new Error('no volvió a la lista');
     await waitFor(() => pendientes().some((r) => textoPendiente(r).includes(op.frecuencia)), { timeout: 8000 });
@@ -2220,6 +2264,7 @@
       }
       if (!agregar) { fallidos.push(`${etiqueta} (requiere elegir vía)`); continue; }
       const antes = pendientes().length;
+      comprobarPaciente();
       agregar.click();
       if (await waitFor(() => pendientes().length > antes, { timeout: 15000 })) agregados.push(etiqueta);
       else fallidos.push(etiqueta);
@@ -2247,21 +2292,21 @@
       if (esMedico()) {
         bar.append(
           mkBtn('🩺 Evolucionar', 'Evolucionar (copia la evolución anterior)', () =>
-            run('Evolucionar', () => evolucionDelDia(actionBtn))
+            run('Evolucionar', () => evolucionDelDia(actionBtn), actionBtn)
           )
         );
       }
       if (esEnfermeria()) {
         bar.append(
           mkBtn('📝 Evolución enf', 'Escribir mi evolución de enfermería (con la plantilla)', () =>
-            run('Evolución enf', () => evolucionDelDia(actionBtn))),
+            run('Evolución enf', () => evolucionDelDia(actionBtn), actionBtn)),
           mkBtn('🛏️ Cuidados enf', 'Cuidados de Enfermería de este paciente (en tu entrada de hoy)', () =>
-            run('Cuidados enf', () => cuidadosEnfermeria(actionBtn)))
+            run('Cuidados enf', () => cuidadosEnfermeria(actionBtn), actionBtn))
         );
       }
       bar.append(
         mkBtn('🔒 Cerrar', 'Bloquear mis evoluciones y notas de hoy y de ayer', () =>
-          run('Cerrar notas', () => cerrarEvolucion(actionBtn))
+          run('Cerrar notas', () => cerrarEvolucion(actionBtn), actionBtn)
         ),
         mkBtn('📝 Notas MD', 'Notas médicas de este paciente', () =>
           run('Notas médicas', () => notasMedicas(actionBtn))
