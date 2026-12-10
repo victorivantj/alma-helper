@@ -3831,7 +3831,7 @@
       '<small class="almah-grupo"></small>' +
       secciones.map(([titulo, html]) => `<h4>${titulo}</h4>${html}`).join('') +
       '<small>Lo que el script escribe en ALMA lo revisas y lo guardas tú.</small>' +
-      `<p class="almah-ayuda-web">🌐 <a href="${PAGINA_WEB}ayuda.html" target="_blank" rel="noopener noreferrer">Ayuda detallada y preguntas frecuentes</a> en la página web</p>`;
+      `<p class="almah-ayuda-web">🌐 <a href="${PAGINA_WEB}ayuda.html" target="_blank" rel="noopener noreferrer">Ayuda detallada y preguntas frecuentes</a> · ✉️ <a href="${PAGINA_WEB}ayuda.html#contacto" target="_blank" rel="noopener noreferrer">Contacto</a> (errores y sugerencias)</p>`;
     caja.querySelector('.almah-grupo').textContent = `Grupo de seguridad: ${grupoSeguridad() || '(no detectado)'}`;
     const cerrar = () => {
       document.removeEventListener('keydown', teclas, true);
