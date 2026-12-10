@@ -1959,10 +1959,16 @@
   // Abre el ítem, pone prioridad, frecuencia, duración "Por N Día(s)", las horas del
   // Modelo Dosificación y presiona Guardar del detalle, que solo lo
   // deja listo en la lista: la enfermera revisa y guarda con su contraseña.
+  // Texto de la fila sin los controles del script (sin copiar la fila: corre en cada vuelta)
   const textoPendiente = (row) => {
-    const c = row.cloneNode(true);
-    c.querySelectorAll('.almah-prog-fila').forEach((e) => e.remove());
-    return c.textContent.replace(/\s+/g, ' ').trim();
+    if (!row.querySelector('.almah-prog-fila')) return row.textContent.replace(/\s+/g, ' ').trim();
+    const recorrido = document.createTreeWalker(row, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.nodeType === 1 && n.classList.contains('almah-prog-fila') ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT),
+    });
+    let texto = '';
+    for (let n = recorrido.nextNode(); n; n = recorrido.nextNode()) if (n.nodeType === 3) texto += n.data;
+    return texto.replace(/\s+/g, ' ').trim();
   };
 
   // Un ítem con horario personalizado (ALMA agrega "(Variable)") ya está programado: ALMA no
